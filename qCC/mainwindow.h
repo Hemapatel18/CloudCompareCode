@@ -74,6 +74,8 @@ protected:
 
 	//! Default desctructor
 	~MainWindow() override;
+
+	
 	
 public:
 	//! Returns the unique instance of this object
@@ -171,10 +173,103 @@ public:
 
 	//! Updates the 'Properties' view
 	void updatePropertiesView();
+
+	//Graphical segmentation
+	void activateSegmentationMode();
+	void deactivateSegmentationMode(bool);
+
+	//Polyline tracing
+	void activateTracePolylineMode();
+	void deactivateTracePolylineMode(bool);
+
+	ccGLWindowInterface* new3DView() { return new3DViewInternal(true); }
+
+	QMdiArea* m_mdiArea;
+
+	//! CloudCompare MDI area overlay dialogs
+	struct ccMDIDialogs
+	{
+		ccOverlayDialog* dialog;
+		Qt::Corner position;
+
+		//! Constructor with dialog and position
+		ccMDIDialogs(ccOverlayDialog* dlg, Qt::Corner pos)
+			: dialog(dlg)
+			, position(pos)
+		{}
+	};
+
+	//! Repositions an MDI dialog at its right position
+	void repositionOverlayDialog(ccMDIDialogs& mdiDlg);
+
+	//! Registered MDI area 'overlay' dialogs
+	std::vector<ccMDIDialogs> m_mdiDialogs;
+
+	QString Trajectory_Path;
+	QString Image_Folder_Path;
+	QString Data_Path;
+
+	ccPointCloud* intersectionCloud11;
+	ccPointCloud* intersectionCloud21;
+	ccPointCloud* intersectionCloud31;
+	ccPointCloud* intersectionCloud41;
+	ccPointCloud* intersectionCloud51;
+	ccPointCloud* intersectionCloud61;
+	ccPointCloud* intersectionCloud71;
+	ccPointCloud* intersectionCloud81;
+	ccPointCloud* intersectionCloud91;
+	ccPointCloud* intersectionCloud101;
+	ccPointCloud* intersectionCloud111;
+	ccPointCloud* intersectionCloud121;
+	ccPointCloud* intersectionCloud131;
+	ccPointCloud* intersectionCloud141;
+	ccPointCloud* intersectionCloud151;
+	ccPointCloud* intersectionCloud161;
+	ccPointCloud* intersectionCloud171;
+	ccPointCloud* intersectionCloud181;
+
+	QString MainWindow_key;
+	QMap<QString, ccPolyline*> main_m_polylinesMap;
+
+	QList<QStringList> main_m_CU_Curb_list;
+	QList<QStringList> main_m_GR_Guardrail_list;
+	QList<QStringList> main_m_GT_Gutter_list;
+	QList<QStringList> main_m_HR_Horizontal_reflector_list;
+	QList<QStringList> main_m_Beak_lines_list;
+	QList<QStringList> main_m_ME_Mesh_list;
+	QList<QStringList> main_m_NB_Noise_barrier_list;
+	QList<QStringList> main_m_PT_Parapet_list;
+	QList<QStringList> main_m_RL_Railing_list;
+	QList<QStringList> main_m_RM_Road_Marking_Lines_list;
+	QList<QStringList> main_m_WA_Wall_list;
+	QList<QStringList> main_m_GD_Guardrails_list;
+	QList<QStringList> main_m_referenceline_list;
+
+	QList<QStringList> main_m_BS_Bus_stop_area_list;
+	QList<QStringList> main_m_CR_Crossing_list;
+	QList<QStringList> main_m_DI_Ditch_1_list;
+	QList<QStringList> main_m_DL_Duplications_roads_list;
+	QList<QStringList> main_m_FM_Firm_list;
+	QList<QStringList> main_m_ID_Island_list;
+	QList<QStringList> main_m_PC_Pedestrian_crossing_list;
+	QList<QStringList> main_m_PV_Sidewalk_list;
+	QList<QStringList> main_m_RA_Rest_area_list;
+	QList<QStringList> main_m_RG_Road_marking_area_list;
+	QList<QStringList> main_m_SH_Shoulder_list;
+	QList<QStringList> main_m_SL_Slope_list;
+	QList<QStringList> main_m_TN_Tunnel_list;
+	QList<QStringList> main_m_UP_Underpass_list;
+
+
+
+
+
+
+	void doactivate_UnSelectEntity();
 	
 private:
 	//! Creates a new 3D GL sub-window
-	ccGLWindowInterface* new3DView() { return new3DViewInternal(true, false); }
+	/*ccGLWindowInterface* new3DView() { return new3DViewInternal(true, false); }*/
 	//! Creates a new 3D GL sub-window (choose whether entity selection is allowed or not)
 	ccGLWindowInterface* new3DViewInternal(bool allowEntitySelection, bool warnAboutLockedRotationAxis = false);
 
@@ -332,6 +427,8 @@ private:
 
 	void doActionPromoteCircleToCylinder();
 
+	void doactivate_classification();
+
 	void doActionDeleteScanGrids();
 	void doActionSmoothMeshSF();
 	void doActionEnhanceMeshSF();
@@ -409,13 +506,9 @@ private:
 	void activateTranslateRotateMode();
 	void deactivateTranslateRotateMode(bool);
 
-	//Graphical segmentation
-	void activateSegmentationMode();
-	void deactivateSegmentationMode(bool);
+	
 
-	//Polyline tracing
-	void activateTracePolylineMode();
-	void deactivateTracePolylineMode(bool);
+	
 
 	//Section extraction
 	void activateSectionExtractionMode();
@@ -427,13 +520,28 @@ private:
 	void doActionCloudPrimitiveDist();
 	void deactivateComparisonMode(int);
 
+	void active_window();
+	void activateLayerPropertyMode();
+	void AssetCount_disply();
+	ccHObject* findFolderByName(ccHObject* parent, const QString& folderName);
+	void collectDescendants(ccHObject* parent, ccHObject::Container& out);
+	void AssetCsv_display();
+	void doOpen_workspace();
+	QString extractFilePath(const QString& line);
+
 	//Point picking mechanism
 	void activatePointPickingMode();
 	void deactivatePointPickingMode(bool);
+	void createArrowAtVertex(const CCVector3d& vertex);
+	void clearArrows();
+
+	QList<ccHObject*> m_arrowEntities;
 
 	//Point list picking mechanism
 	void activatePointListPickingMode();
 	void deactivatePointListPickingMode(bool);
+	
+	void ActionLoadFile(const QStringList& filePath, ccGLWindowInterface* destWin_1);
 
 	//Point-pair registration mechanism
 	void activateRegisterPointPairTool();
@@ -469,6 +577,19 @@ private:
 
 	//! Restores position and state of all GUI elements
 	void restoreGUIElementsPos();
+
+	QStringList filePath1;
+	QString filePath2;
+	QString filePath3;
+	QString filePath4;
+	QString filePath5;
+	QString filePath6;
+	QString worFilePath;
+	QString workspaceDir;
+
+	double GScaleX;
+	double GScaleY;
+	double GScaleZ;
 
 private:
 	//! Shortcut: asks the user to select one cloud
@@ -600,26 +721,26 @@ private: //members
 	/***        MDI AREA        ***/
 	/******************************/
 
-	QMdiArea* m_mdiArea;
+	//QMdiArea* m_mdiArea;
 
-	//! CloudCompare MDI area overlay dialogs
-	struct ccMDIDialogs
-	{
-		ccOverlayDialog* dialog;
-		Qt::Corner position;
+	////! CloudCompare MDI area overlay dialogs
+	//struct ccMDIDialogs
+	//{
+	//	ccOverlayDialog* dialog;
+	//	Qt::Corner position;
 
-		//! Constructor with dialog and position
-		ccMDIDialogs(ccOverlayDialog* dlg, Qt::Corner pos)
-			: dialog(dlg)
-			, position(pos)
-		{}
-	};
+	//	//! Constructor with dialog and position
+	//	ccMDIDialogs(ccOverlayDialog* dlg, Qt::Corner pos)
+	//		: dialog(dlg)
+	//		, position(pos)
+	//	{}
+	//};
 
-	//! Repositions an MDI dialog at its right position
-	void repositionOverlayDialog(ccMDIDialogs& mdiDlg);
+	////! Repositions an MDI dialog at its right position
+	//void repositionOverlayDialog(ccMDIDialogs& mdiDlg);
 
-	//! Registered MDI area 'overlay' dialogs
-	std::vector<ccMDIDialogs> m_mdiDialogs;
+	////! Registered MDI area 'overlay' dialogs
+	//std::vector<ccMDIDialogs> m_mdiDialogs;
 
 	/*** dialogs ***/
 	//! Camera params dialog

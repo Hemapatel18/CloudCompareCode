@@ -61,6 +61,8 @@
 #include <algorithm>
 #include <cassert>
 #include <cstring>
+#include <ccGLWindow.h>
+#include <ccTracePolylineTool.h>
 
 //Minimum width of the left column of the properties tree view
 static const int c_propViewLeftColumnWidth = 115;
@@ -916,8 +918,78 @@ void ccDBRoot::unselectAllEntities()
 	QCoreApplication::processEvents();
 }
 
+//void ccDBRoot::selectEntity(ccHObject* obj, bool forceAdditiveSelection/*=false*/)
+//{
+//	bool additiveSelection = forceAdditiveSelection || (QApplication::keyboardModifiers() & Qt::ControlModifier);
+//
+//	QItemSelectionModel* selectionModel = m_dbTreeWidget->selectionModel();
+//	assert(selectionModel);
+//
+//	//valid object? then we will try to select (or toggle) it
+//	if (obj)
+//	{
+//		QModelIndex selectedIndex = index(obj);
+//		if (selectedIndex.isValid())
+//		{
+//			//if CTRL is pushed (or additive selection is forced)
+//			if (additiveSelection)
+//			{
+//				//default case: toggle current item selection state
+//				if (!obj->isSelected())
+//				{
+//					QModelIndexList selectedIndexes = selectionModel->selectedIndexes();
+//					if (!selectedIndexes.empty())
+//					{
+//						//special case: labels can only be merged with labels!
+//						if (obj->isA(CC_TYPES::LABEL_2D) != static_cast<ccHObject*>(selectedIndexes[0].internalPointer())->isA(CC_TYPES::LABEL_2D))
+//						{
+//							ccLog::Warning("[Selection] Labels and other entities can't be mixed (release the CTRL key to start a new selection)");
+//							return;
+//						}
+//					}
+//				}
+//				selectionModel->select(selectedIndex, QItemSelectionModel::Toggle);
+//				obj->setSelected(selectionModel->isSelected(selectedIndex));
+//			}
+//			else
+//			{
+//				if (selectionModel->isSelected(selectedIndex))	//nothing to do
+//					return;
+//				selectionModel->select(selectedIndex, QItemSelectionModel::ClearAndSelect);
+//				obj->setSelected(true);
+//			}
+//
+//			//hack: auto-scroll to selected element
+//			if (obj->isSelected() && !additiveSelection)
+//				m_dbTreeWidget->scrollTo(selectedIndex);
+//		}
+//	}
+//	//otherwise we clear current selection (if CTRL is not pushed)
+//	else if (!additiveSelection)
+//	{
+//		selectionModel->clear();
+//	}
+//}
+
+void collectDescendants(ccHObject* obj, ccHObject::Container& out)
+{
+	if (!obj)
+		return;
+
+	for (unsigned i = 0; i < obj->getChildrenNumber(); ++i)
+	{
+		ccHObject* child = obj->getChild(i);
+		if (child)
+		{
+			out.push_back(child);
+			collectDescendants(child, out); // recurse
+		}
+	}
+}
+
 void ccDBRoot::selectEntity(ccHObject* obj, bool forceAdditiveSelection/*=false*/)
 {
+	ccLog::Print("1main db root tree");
 	bool additiveSelection = forceAdditiveSelection || (QApplication::keyboardModifiers() & Qt::ControlModifier);
 
 	QItemSelectionModel* selectionModel = m_dbTreeWidget->selectionModel();
@@ -926,9 +998,247 @@ void ccDBRoot::selectEntity(ccHObject* obj, bool forceAdditiveSelection/*=false*
 	//valid object? then we will try to select (or toggle) it
 	if (obj)
 	{
+		QStringList vertexList1;
 		QModelIndex selectedIndex = index(obj);
 		if (selectedIndex.isValid())
 		{
+			ccPolyline* polyline = dynamic_cast<ccPolyline*>(obj);
+			if (polyline) // If the object is a polyline
+			{
+				CCVector3d scale = polyline->getGlobalShift();
+				ccPointCloud* vertices = dynamic_cast<ccPointCloud*>(polyline->getAssociatedCloud());
+				if (vertices)
+				{
+					ccLog::Print(QString("Polyline has %1 vertices").arg(vertices->size()));
+
+					// Get the global shift
+					CCVector3d globalShift = polyline->getGlobalShift();
+
+					for (unsigned i = 0; i < vertices->size(); ++i)
+					{
+
+						CCVector3 P = *vertices->getPoint(i);
+
+						// Convert to global coordinates
+						double globalX = static_cast<double>(P.x) - globalShift.x;
+						double globalY = static_cast<double>(P.y) - globalShift.y;
+						double globalZ = static_cast<double>(P.z) - globalShift.z;
+
+						QString vertexString = QString("%1 %2 %3")
+							.arg(globalX, 0, 'f', 6)
+							.arg(globalY, 0, 'f', 6)
+							.arg(globalZ, 0, 'f', 6);
+
+						vertexList1.append(vertexString);
+					}
+					// Print the stored vertices
+					for (const QString& vertex : vertexList1)
+					{
+						ccLog::Print(vertex);
+					}
+				}
+				else
+				{
+					ccLog::Error("No associated cloud found for the polyline.");
+				}
+
+				Refer_polyline = polyline;
+
+				//ccColor::Rgb highlightColor(255, 165, 0);
+				ccColor::Rgb linecolor = polyline->getColor(); // Get the color of the polyline
+
+				colorName;
+				if (linecolor.r == 0 && linecolor.g == 255 && linecolor.b == 0) {
+					colorName = "green";
+				}
+				else if (linecolor.r == 255 && linecolor.g == 0 && linecolor.b == 0) {
+					colorName = "red";
+				}
+				else if (linecolor.r == 0 && linecolor.g == 0 && linecolor.b == 255) {
+					colorName = "blue";
+				}
+				else if (linecolor.r == 255 && linecolor.g == 255 && linecolor.b == 0) {
+					colorName = "yellow";
+				}
+				else if (linecolor.r == 0 && linecolor.g == 255 && linecolor.b == 255) {
+					colorName = "cyan";
+				}
+				else if (linecolor.r == 255 && linecolor.g == 0 && linecolor.b == 255) {
+					colorName = "magenta";
+				}
+				else if (linecolor.r == 255 && linecolor.g == 127 && linecolor.b == 0) {
+					colorName = "orange";
+				}
+				else if (linecolor.r == 127 && linecolor.g == 127 && linecolor.b == 127) {
+					colorName = "darkGrey";
+				}
+				else if (linecolor.r == 255 && linecolor.g == 187 && linecolor.b == 252) {
+					colorName = "LightPink";
+				}
+				else if (linecolor.r == 255 && linecolor.g == 0 && linecolor.b == 127) {
+					colorName = "DeepPink";
+				}
+				else if (linecolor.r == 153 && linecolor.g == 153 && linecolor.b == 0) {
+					colorName = "Olivegreen";
+				}
+				else if (linecolor.r == 173 && linecolor.g == 115 && linecolor.b == 0) {
+					colorName = "GoldenBrown";
+				}
+				else if (linecolor.r == 170 && linecolor.g == 0 && linecolor.b == 255) {
+					colorName = "NeonPurple";
+				}
+				else if (linecolor.r == 255 && linecolor.g == 85 && linecolor.b == 127) {
+					colorName = "LightCrimson";
+				}
+				else if (linecolor.r == 173 && linecolor.g == 115 && linecolor.b == 173) {
+					colorName = "OrchidPurple";
+				}
+				else if (linecolor.r == 170 && linecolor.g == 255 && linecolor.b == 0) {
+					colorName = "ElectricLime";
+				}
+				else if (linecolor.r == 150 && linecolor.g == 220 && linecolor.b == 255) {
+					colorName = "LightAzure";
+				}
+				else if (linecolor.r == 0 && linecolor.g == 255 && linecolor.b == 127) {
+					colorName = "SpringGreen";
+				}
+				else if (linecolor.r == 0 && linecolor.g == 170 && linecolor.b == 255) {
+					colorName = "DeepSkyBlue";
+				}
+				else if (linecolor.r == 0 && linecolor.g == 85 && linecolor.b == 255) {
+					colorName = "RoyalBlue";
+				}
+				else if (linecolor.r == 255 && linecolor.g == 170 && linecolor.b == 255) {
+					colorName = "LightOrchid";
+				}
+				else if (linecolor.r == 170 && linecolor.g == 170 && linecolor.b == 255) {
+					colorName = "Periwinkle";
+				}
+				else if (linecolor.r == 141 && linecolor.g == 212 && linecolor.b == 123) {
+					colorName = "MintGreen";
+				}
+				else if (linecolor.r == 212 && linecolor.g == 160 && linecolor.b == 188) {
+					colorName = "LightBeige";
+				}
+				else if (linecolor.r == 255 && linecolor.g == 204 && linecolor.b == 153) {
+					colorName = "Apricot";
+				}
+				else if (linecolor.r == 85 && linecolor.g == 0 && linecolor.b == 127) {
+					colorName = "Purple";
+				}
+				else {
+					colorName = "Unknown Color";
+				}
+
+				ccLog::Print(QString("Color of the selected polyline: %1").arg(colorName));
+
+				double scaleX = (QString::number(scale.x, 'f', 3)).toDouble();
+				double scaleY = (QString::number(scale.y, 'f', 3)).toDouble();
+				double scaleZ = (QString::number(scale.z, 'f', 3)).toDouble();
+
+				/*ccLog::Print(QString("Global Scale inside the db root tree code- X: %1, Y: %2, Z: %3")
+					.arg(scaleX)
+					.arg(scaleY)
+					.arg(scaleZ));*/
+
+					//ccLog::Print(QString("Selected entity: %1").arg(obj->getName()));
+
+
+					// Get the polyline's bounding box center
+				CCVector3 polylineCenter = polyline->getOwnBB().getCenter();
+
+				double x = polylineCenter.x - scaleX;
+				double y = polylineCenter.y - scaleY;
+				double z = polylineCenter.z - scaleZ;
+
+				// Create a unique key for the polyline
+				Qkey = QString("%1_%2_%3")
+					.arg(QString::number(x, 'f', 4))
+					.arg(QString::number(y, 'f', 4))
+					.arg(QString::number(z, 'f', 4));
+
+				/*Stored_polyline.append(Qkey);
+
+				for (int i = 0; i < Stored_polyline.size(); ++i)
+				{
+					ccLog::Print(QString("Stored_polyline %1").arg(Stored_polyline[i]));
+				}*/
+
+				//// Create a unique key for the polyline
+				//Qkey = QString("%1_%2_%3")
+				//	.arg(polylineCenter.x, 0, 'f', 4)
+				//	.arg(polylineCenter.y, 0, 'f', 4)
+				//	.arg(polylineCenter.z, 0, 'f', 4);
+
+				// Insert the polyline into the map with the key (example logic, uncomment and adapt if needed)
+				// m_polylinesMap.insert(Qkey, polyline);
+
+				ccLog::Print(QString("Polyline added to the map with key: %1").arg(Qkey));
+
+
+				/*MainWindow* mainWindow = dynamic_cast<MainWindow*>(QApplication::activeWindow());
+				ccLog::Print("activate trace polyline");
+				if (mainWindow)
+				{
+					mainWindow->activateTracePolylineMode();
+				}
+				else
+				{
+					ccLog::Print("MainWindow pointer is null!");
+				}*/
+
+				// Get the directory where the executable is present
+				QString exeDir = QCoreApplication::applicationDirPath();
+				QString mergeFilePath = exeDir + "/merge.txt";
+				QString mergeFilePath1 = exeDir + "/Signal.txt";
+
+				// Check if merge.txt exists
+				if (QFile::exists(mergeFilePath))
+				{
+					ccLog::Print("merge.txt exists. Trace polyline mode will not be activated.");
+				}
+				else
+				{
+					ccLog::Print("merge.txt does not exist. Activating trace polyline mode.");
+
+					MainWindow* mainWindow = dynamic_cast<MainWindow*>(QApplication::activeWindow());
+					if (mainWindow)
+					{
+						if (QFile::exists(mergeFilePath1))
+						{
+							mainWindow->activateTracePolylineMode();
+						}
+						else
+						{
+							mainWindow->activateTracePolylineMode();
+
+							// Create an empty merge.txt file
+							QFile mergeFile(mergeFilePath1);
+							if (mergeFile.open(QIODevice::WriteOnly | QIODevice::Text))
+							{
+								mergeFile.close(); // Close immediately after creating the file
+								ccLog::Print(QString("Signal.txt created at: %1").arg(mergeFilePath1));
+							}
+							else
+							{
+								ccLog::Print("Failed to create Signal.txt");
+							}
+
+						}
+					}
+					else
+					{
+						ccLog::Print("MainWindow pointer is null!");
+					}
+				}
+
+			}
+			else
+			{
+				ccLog::Error("Cloud is selected select the entity of type polyline");
+			}
+			ccDBRoot* dbRoot = MainWindow::TheInstance()->db();
+			ccHObject* dbRootObj = dbRoot->getRootEntity();
 			//if CTRL is pushed (or additive selection is forced)
 			if (additiveSelection)
 			{
@@ -944,6 +1254,390 @@ void ccDBRoot::selectEntity(ccHObject* obj, bool forceAdditiveSelection/*=false*
 							ccLog::Warning("[Selection] Labels and other entities can't be mixed (release the CTRL key to start a new selection)");
 							return;
 						}
+
+						if (ccPolyline* polyline = dynamic_cast<ccPolyline*>(obj));
+						{
+							if (polyline) // If the object is a polyline
+							{
+								CCVector3d scale = polyline->getGlobalShift();
+								ccPointCloud* vertices = dynamic_cast<ccPointCloud*>(polyline->getAssociatedCloud());
+								if (vertices)
+								{
+									ccLog::Print(QString("Polyline has %1 vertices").arg(vertices->size()));
+
+									// Get the global shift
+									CCVector3d globalShift = polyline->getGlobalShift();
+
+									for (unsigned i = 0; i < vertices->size(); ++i)
+									{
+
+										CCVector3 P = *vertices->getPoint(i);
+
+										// Convert to global coordinates
+										double globalX = static_cast<double>(P.x) - globalShift.x;
+										double globalY = static_cast<double>(P.y) - globalShift.y;
+										double globalZ = static_cast<double>(P.z) - globalShift.z;
+
+										QString vertexString = QString("%1 %2 %3")
+											.arg(globalX, 0, 'f', 6)
+											.arg(globalY, 0, 'f', 6)
+											.arg(globalZ, 0, 'f', 6);
+
+										//vertexList1.append(vertexString);
+									}
+									// Print the stored vertices
+									for (const QString& vertex : vertexList1)
+									{
+										ccLog::Print(vertex);
+									}
+								}
+								else
+								{
+									ccLog::Error("No associated cloud found for the polyline.");
+								}
+
+								if (vertexList1.size() > 1)
+								{
+									ccLog::Print(QString("vertexLis1t size: %1").arg(vertexList1.size()));
+
+									// Step 1: Store vertices into a list
+									std::vector<CCVector3> vertexList;
+
+									// Start from the 1st index to get coordinates
+									for (int i = 0; i < vertexList1.size(); ++i)
+									{
+										QString vertexString = vertexList1[i];
+										QStringList coordinates = vertexString.split(" ");
+
+										ccLog::Print(QString("coordinates size: %1").arg(coordinates.size()));
+
+										if (coordinates.size() == 3)
+										{
+											double x = coordinates[0].toDouble() + scale.x;
+											double y = coordinates[1].toDouble() + scale.y;
+											double z = coordinates[2].toDouble() + scale.z;
+
+											// Add the parsed vertex to the list
+											vertexList.emplace_back(static_cast<PointCoordinateType>(x),
+												static_cast<PointCoordinateType>(y),
+												static_cast<PointCoordinateType>(z));
+
+											ccLog::Print("Extracted Point after adding the global shift: (X: %.6f, Y: %.6f, Z: %.6f)", x, y, z);
+											ccLog::Print("vertex: %s", vertexString.toStdString().c_str());
+										}
+										else
+										{
+											ccLog::Warning("Skipping invalid vertex: %s", vertexString.toStdString().c_str());
+										}
+									}
+
+									// Check if we have successfully extracted multiple vertices
+									if (!vertexList.empty())
+									{
+										ccLog::Print("Total valid vertices: %d", vertexList.size());
+									}
+									else
+									{
+										ccLog::Error("No valid vertices found to create polyline.");
+										return;
+									}
+
+									// Step 3: Create a point cloud from the vertex list
+									ccPointCloud* polylineCloud = new ccPointCloud("NewPolylineVertices");
+
+									if (!polylineCloud->reserve(static_cast<unsigned>(vertexList.size())))
+									{
+										ccLog::Error("Failed to allocate memory for polyline vertices.");
+										delete polylineCloud;
+										return;
+									}
+
+									// Add vertices to the point cloud
+									for (const CCVector3& point : vertexList)
+									{
+										polylineCloud->addPoint(point);
+									}
+
+									// Step 4: Create and configure the polyline
+									ccPolyline* polyline1 = new ccPolyline(polylineCloud);
+
+									if (!polyline1->reserve(vertexList.size()))
+									{
+										ccLog::Error("Failed to allocate memory for polyline indices.");
+										delete polyline1;
+										delete polylineCloud;
+										return;
+									}
+
+									// Add indices to the polyline
+									for (unsigned i = 0; i < vertexList.size(); ++i)
+									{
+										polyline1->addPointIndex(i);
+									}
+
+									polyline1->setName("Polyline");
+									polyline1->setTempColor(ccColor::white);  // Set color
+									polyline1->showColors(true);
+									polyline1->set2DMode(false);
+									polyline1->showVertices(true);
+									polyline1->setVertexMarkerWidth(9);
+									polyline1->setWidth(8); // Set width of polyline
+
+									//ex_polyline = polyline1;
+
+									// Step 5: Calculate center and update the polyline
+									CCVector3 polylineCenter = polyline1->getOwnBB().getCenter();
+
+									double x = polylineCenter.x - scale.x;
+									double y = polylineCenter.y - scale.y;
+									double z = polylineCenter.z - scale.z;
+
+									// Create a unique key for the polyline
+									QString center = QString("%1_%2_%3")
+										.arg(QString::number(x, 'f', 4))
+										.arg(QString::number(y, 'f', 4))
+										.arg(QString::number(z, 'f', 4));
+
+									// Folder logic: Check if Polyline_extracted exists
+									ccHObject* root = MainWindow::TheInstance()->dbRootObject();
+									ccHObject* polylineFolder = nullptr;
+
+									if (root)
+									{
+										for (unsigned i = 0; i < root->getChildrenNumber(); ++i)
+										{
+											ccHObject* child = root->getChild(i);
+											if (child && child->getName() == "temp_polyline" && child->isGroup())
+											{
+												polylineFolder = child;
+												break;
+											}
+										}
+
+										// If folder doesn't exist, create it
+										if (!polylineFolder)
+										{
+											polylineFolder = new ccHObject("temp_polyline");
+											root->addChild(polylineFolder);
+										}
+
+										polylineFolder->addChild(polyline1);
+
+										// Only add the folder to the DB if it was just created
+										if (MainWindow::TheInstance())
+										{
+											MainWindow::TheInstance()->addToDB(polylineFolder);
+										}
+									}
+									else
+									{
+										ccLog::Error("Failed to find database root");
+										assert(false);
+									}
+
+									std::vector<ccGLWindowInterface*> glWindows;
+									MainWindow* mainWindow = MainWindow::TheInstance();
+									mainWindow->GetGLWindows(glWindows);
+
+									for (ccGLWindowInterface* win : glWindows)
+									{
+										if (win && win->getUniqueID() == 1)
+										{
+											m_associatedWin = dynamic_cast<ccGLWindow*>(win);
+											break; // Found the window, exit the loop
+										}
+									}
+									// Step 6: Update the database and redraw
+									if (m_associatedWin)
+									{
+										m_associatedWin->addToOwnDB(polyline1);
+										m_associatedWin->redraw();
+										m_associatedWin->refresh();
+									}
+									else
+									{
+										ccLog::Error("Display window not initialized.");
+									}
+
+								}
+
+								Refer_polyline = polyline;
+
+								//ccColor::Rgb highlightColor(255, 165, 0);
+								ccColor::Rgb linecolor = polyline->getColor(); // Get the color of the polyline
+
+								colorName;
+								/*if (linecolor.r == 0 && linecolor.g == 255 && linecolor.b == 0) {
+									colorName = "green";
+								}
+								else if (linecolor.r == 255 && linecolor.g == 0 && linecolor.b == 0) {
+									colorName = "red";
+								}
+								else if (linecolor.r == 0 && linecolor.g == 0 && linecolor.b == 255) {
+									colorName = "blue";
+								}
+								else if (linecolor.r == 255 && linecolor.g == 255 && linecolor.b == 0) {
+									colorName = "yellow";
+								}
+								else if (linecolor.r == 0 && linecolor.g == 255 && linecolor.b == 255) {
+									colorName = "cyan";
+								}
+								else if (linecolor.r == 255 && linecolor.g == 0 && linecolor.b == 255) {
+									colorName = "magenta";
+								}
+								else if (linecolor.r == 255 && linecolor.g == 127 && linecolor.b == 0) {
+									colorName = "orange";
+								}
+								else if (linecolor.r == 127 && linecolor.g == 127 && linecolor.b == 127) {
+									colorName = "darkGrey";
+								}
+								else {
+									colorName = "Unknown Color";
+								}*/
+								if (linecolor.r == 0 && linecolor.g == 255 && linecolor.b == 0) {
+									colorName = "green";
+								}
+								else if (linecolor.r == 255 && linecolor.g == 0 && linecolor.b == 0) {
+									colorName = "red";
+								}
+								else if (linecolor.r == 0 && linecolor.g == 0 && linecolor.b == 255) {
+									colorName = "blue";
+								}
+								else if (linecolor.r == 255 && linecolor.g == 255 && linecolor.b == 0) {
+									colorName = "yellow";
+								}
+								else if (linecolor.r == 0 && linecolor.g == 255 && linecolor.b == 255) {
+									colorName = "cyan";
+								}
+								else if (linecolor.r == 255 && linecolor.g == 0 && linecolor.b == 255) {
+									colorName = "magenta";
+								}
+								else if (linecolor.r == 255 && linecolor.g == 127 && linecolor.b == 0) {
+									colorName = "orange";
+								}
+								else if (linecolor.r == 127 && linecolor.g == 127 && linecolor.b == 127) {
+									colorName = "darkGrey";
+								}
+								else if (linecolor.r == 255 && linecolor.g == 187 && linecolor.b == 252) {
+									colorName = "LightPink";
+								}
+								else if (linecolor.r == 255 && linecolor.g == 0 && linecolor.b == 127) {
+									colorName = "DeepPink";
+								}
+								else if (linecolor.r == 153 && linecolor.g == 153 && linecolor.b == 0) {
+									colorName = "Olivegreen";
+								}
+								else if (linecolor.r == 173 && linecolor.g == 115 && linecolor.b == 0) {
+									colorName = "GoldenBrown";
+								}
+								else if (linecolor.r == 170 && linecolor.g == 0 && linecolor.b == 255) {
+									colorName = "NeonPurple";
+								}
+								else if (linecolor.r == 255 && linecolor.g == 85 && linecolor.b == 127) {
+									colorName = "LightCrimson";
+								}
+								else if (linecolor.r == 173 && linecolor.g == 115 && linecolor.b == 173) {
+									colorName = "OrchidPurple";
+								}
+								else if (linecolor.r == 170 && linecolor.g == 255 && linecolor.b == 0) {
+									colorName = "ElectricLime";
+								}
+								else if (linecolor.r == 150 && linecolor.g == 220 && linecolor.b == 255) {
+									colorName = "LightAzure";
+								}
+								else if (linecolor.r == 0 && linecolor.g == 255 && linecolor.b == 127) {
+									colorName = "SpringGreen";
+								}
+								else if (linecolor.r == 0 && linecolor.g == 170 && linecolor.b == 255) {
+									colorName = "DeepSkyBlue";
+								}
+								else if (linecolor.r == 0 && linecolor.g == 85 && linecolor.b == 255) {
+									colorName = "RoyalBlue";
+								}
+								else if (linecolor.r == 255 && linecolor.g == 170 && linecolor.b == 255) {
+									colorName = "LightOrchid";
+								}
+								else if (linecolor.r == 170 && linecolor.g == 170 && linecolor.b == 255) {
+									colorName = "Periwinkle";
+								}
+								else if (linecolor.r == 141 && linecolor.g == 212 && linecolor.b == 123) {
+									colorName = "MintGreen";
+								}
+								else if (linecolor.r == 212 && linecolor.g == 160 && linecolor.b == 188) {
+									colorName = "LightBeige";
+								}
+								else if (linecolor.r == 255 && linecolor.g == 204 && linecolor.b == 153) {
+									colorName = "Apricot";
+								}
+								else if (linecolor.r == 85 && linecolor.g == 0 && linecolor.b == 127) {
+									colorName = "Purple";
+								}
+								else {
+									colorName = "Unknown Color";
+								}
+
+								ccLog::Print(QString("Color of the selected polyline: %1").arg(colorName));
+
+								double scaleX = (QString::number(scale.x, 'f', 3)).toDouble();
+								double scaleY = (QString::number(scale.y, 'f', 3)).toDouble();
+								double scaleZ = (QString::number(scale.z, 'f', 3)).toDouble();
+
+								/*ccLog::Print(QString("Global Scale inside the db root tree code- X: %1, Y: %2, Z: %3")
+									.arg(scaleX)
+									.arg(scaleY)
+									.arg(scaleZ));*/
+
+									//ccLog::Print(QString("Selected entity: %1").arg(obj->getName()));
+
+
+									// Get the polyline's bounding box center
+								CCVector3 polylineCenter = polyline->getOwnBB().getCenter();
+
+								double x = polylineCenter.x - scaleX;
+								double y = polylineCenter.y - scaleY;
+								double z = polylineCenter.z - scaleZ;
+
+								// Create a unique key for the polyline
+								Qkey = QString("%1_%2_%3")
+									.arg(QString::number(x, 'f', 4))
+									.arg(QString::number(y, 'f', 4))
+									.arg(QString::number(z, 'f', 4));
+
+								Stored_polyline.append(Qkey);
+
+								for (int i = 0; i < Stored_polyline.size(); ++i)
+								{
+									ccLog::Print(QString("Stored_polyline %1").arg(Stored_polyline[i]));
+								}
+
+								//// Create a unique key for the polyline
+								//Qkey = QString("%1_%2_%3")
+								//	.arg(polylineCenter.x, 0, 'f', 4)
+								//	.arg(polylineCenter.y, 0, 'f', 4)
+								//	.arg(polylineCenter.z, 0, 'f', 4);
+
+								// Insert the polyline into the map with the key (example logic, uncomment and adapt if needed)
+								// m_polylinesMap.insert(Qkey, polyline);
+
+								ccLog::Print(QString("Polyline added to the map with key@@@@@@: %1").arg(Qkey));
+
+								/*MainWindow* mainWindow = dynamic_cast<MainWindow*>(QApplication::activeWindow());
+
+								ccLog::Print("deactivateTracePolylineMode");
+								if (mainWindow)
+								{
+									mainWindow->deactivateTracePolylineMode(true);
+								}
+								else
+								{
+									ccLog::Print("MainWindow pointer is null!");
+								}*/
+							}
+							else
+							{
+								ccLog::Error("Cloud is selected select the entity of type polyline");
+							}
+						}
 					}
 				}
 				selectionModel->select(selectedIndex, QItemSelectionModel::Toggle);
@@ -956,11 +1650,44 @@ void ccDBRoot::selectEntity(ccHObject* obj, bool forceAdditiveSelection/*=false*
 				selectionModel->select(selectedIndex, QItemSelectionModel::ClearAndSelect);
 				obj->setSelected(true);
 			}
+			ccLog::Print("Entered into las Disable condition");
+
+			const int topLevelCount = dbRootObj->getChildrenNumber();
+
+			for (int i = 0; i < topLevelCount; ++i)
+			{
+				ccLog::Print("Entered into las Disable condition 11111111111111111111111111111");
+				ccHObject* entity = dbRootObj->getChild(i);
+				if (!entity)
+					continue;
+
+				ccHObject::Container all;
+				collectDescendants(entity, all);
+				all.push_back(entity);
+
+				for (ccHObject* obj : all)
+				{
+					if (obj && obj->isA(CC_TYPES::POINT_CLOUD))
+					{
+						QString name = obj->getName();
+						if (name.endsWith(".las", Qt::CaseInsensitive))
+						{
+							// Force enable (set visible = true)
+							if (!obj->isVisible())
+							{
+								obj->setVisible(true);
+								ccLog::Print(QString("Enabled %1").arg(name));
+							}
+						}
+					}
+				}
+			}
 
 			//hack: auto-scroll to selected element
 			if (obj->isSelected() && !additiveSelection)
 				m_dbTreeWidget->scrollTo(selectedIndex);
 		}
+
 	}
 	//otherwise we clear current selection (if CTRL is not pushed)
 	else if (!additiveSelection)
@@ -968,6 +1695,8 @@ void ccDBRoot::selectEntity(ccHObject* obj, bool forceAdditiveSelection/*=false*
 		selectionModel->clear();
 	}
 }
+
+
 
 void ccDBRoot::selectEntities(std::unordered_set<int> entIDs)
 {

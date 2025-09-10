@@ -31,6 +31,7 @@
 #include <ui_graphicalSegmentationDlg.h>
 
 #include <set>
+#include <ccPickingListener.h>
 
 class ccPolyline;
 class ccPointCloud;
@@ -55,7 +56,7 @@ public:
 		\return whether entity has been added to the pool or not
 	**/
 	bool addEntity(ccHObject* anObject, bool silent = false);
-	
+
 	//! Returns the number of entites currently in the the 'to be segmented' pool
 	unsigned getNumberOfValidEntities() const;
 
@@ -83,29 +84,54 @@ public:
 
 	//! Apply segmentation and update the database (helper)
 	bool applySegmentation(ccMainAppInterface* app, ccHObject::Container& newEntities);
+	void doSetPolylineSelection();
+	void exportSelection();
+	void segmentIn();
+	void segment(bool keepPointsInside, ScalarType classificationValue = CCCoreLib::NAN_VALUE, bool exportSelection = false);
+	/*void segment(bool keepPointsInside, ScalarType classificationValue = CCCoreLib::NAN_VALUE, bool exportSelection = false, const QString& csvFilePath = "");*/
+
+	double px;
+	double py;
+	double pz;
+
+	CCVector3 m_firstClickedPoint; // Store the first clicked point
+	bool m_firstPointClicked = false;
+	//ccBox* m_boundingBox = nullptr;
+	void doSetRectangularSelection();
+	void updatePolyLine(int x, int y, Qt::MouseButtons buttons);
+	inline void addPointToPolyline(int x, int y)
+	{
+		ccLog::Print("$$$$$ ADD POLYGON $$$$$$");
+
+		return addPointToPolylineExt(x, y, false);
+	}
+	void addPointToPolylineExt(int x, int y, bool allowClicksOutside);
+	void closePolyLine(int x = 0, int y = 0); //arguments for compatibility with ccGlWindow::rightButtonClicked signal
+	void closeRectangle();
 
 protected:
 
-	void segmentIn();
 	void segmentOut();
-	void exportSelection();
-	void segment(bool keepPointsInside, ScalarType classificationValue = CCCoreLib::NAN_VALUE, bool exportSelection = false);
+
 	void reset();
 	void options();
 	void apply();
 	void applyAndDelete();
 	void cancel();
-	inline void addPointToPolyline(int x, int y) { return addPointToPolylineExt(x, y, false); }
-	void addPointToPolylineExt(int x, int y, bool allowClicksOutside);
-	void closePolyLine(int x = 0, int y = 0); //arguments for compatibility with ccGlWindow::rightButtonClicked signal
-	void closeRectangle();
-	void updatePolyLine(int x, int y, Qt::MouseButtons buttons);
+
+	void segmentation(bool keepPointsInside, ScalarType classificationValue, bool exportSelection, const QString& csvFilePath);
+
+	ccGLMatrixd getMatrix();
+	double heading;
+	double headingInRadians;
+	double XInRadians;
+	double ZInRadians;
+
 	void run();
 	void stopRunning();
 	void pauseSegmentationMode(bool);
 	void setClassificationValue();
-	void doSetPolylineSelection();
-	void doSetRectangularSelection();
+
 	void doActionUseExistingPolyline();
 	void doExportSegmentationPolyline();
 
@@ -128,14 +154,14 @@ protected:
 	//! Process states
 	enum ProcessStates
 	{
-		POLYLINE		= 1,
-		RECTANGLE		= 2,
+		POLYLINE = 1,
+		RECTANGLE = 2,
 		//...			= 4,
 		//...			= 8,
 		//...			= 16,
-		PAUSED			= 32,
-		STARTED			= 64,
-		RUNNING			= 128,
+		PAUSED = 32,
+		STARTED = 64,
+		RUNNING = 128,
 	};
 
 	//! Current process state
@@ -149,6 +175,8 @@ protected:
 	//! Selection mode
 	bool m_rectangularSelection;
 
+	bool m_CircularSelection;
+
 	//! Whether to delete hidden parts after segmentation
 	bool m_deleteHiddenParts;
 
@@ -157,6 +185,9 @@ protected:
 
 	//! In export mode, entities in this set will be disabled/invisible
 	std::set<ccHObject*> m_disableOnClose;
+	ccGLWindowInterface* new_View;
+	ccGLWindowInterface* m_Win;
+
 };
 
 #endif //CC_GRAPHICAL_SEGMENTATION_TOOLS_HEADER

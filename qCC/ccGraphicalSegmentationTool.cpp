@@ -17,9 +17,15 @@
 
 #include "ccGraphicalSegmentationTool.h"
 #include "ccGraphicalSegmentationOptionsDlg.h"
+#include <QFile>
+#include <QTextStream>
+#include <QDir>
+#include <QFileInfo>
+#include <QMdiArea>
 
 //Local
 #include "mainwindow.h"
+#include <ccPickingHub.h>
 #include "ccItemSelectionDlg.h"
 #include "ccReservedIDs.h"
 
@@ -29,12 +35,14 @@
 
 //qCC_db
 #include <ccLog.h>
+#include <ccScalarField.h>
 #include <ccPolyline.h>
 #include <ccGenericPointCloud.h>
 #include <ccPointCloud.h>
 #include <ccMesh.h>
 #include <ccHObjectCaster.h>
 #include <cc2DViewportObject.h>
+#include <ccGLMatrix.h>
 
 //for the helper (apply)
 #include <cc2DLabel.h>
@@ -51,6 +59,7 @@
 #include <QPushButton>
 #include <QInputDialog>
 #include <QSettings>
+#include <QShortcut>
 
 //System
 #include <assert.h>
@@ -59,6 +68,9 @@
 //OpenMP
 #include <omp.h>
 #endif
+#include <ccGLWindow.h>
+#include <ccBox.h>
+#include <qmath.h>
 
 ccGraphicalSegmentationTool::ccGraphicalSegmentationTool(QWidget* parent)
 	: ccOverlayDialog(parent)
@@ -68,6 +80,7 @@ ccGraphicalSegmentationTool::ccGraphicalSegmentationTool(QWidget* parent)
 	, m_segmentationPoly(nullptr)
 	, m_polyVertices(nullptr)
 	, m_rectangularSelection(false)
+	, m_CircularSelection(false)
 	, m_deleteHiddenParts(false)
 {
 	// Set QDialog background as transparent (DGM: doesn't work over an OpenGL context)
@@ -75,23 +88,23 @@ ccGraphicalSegmentationTool::ccGraphicalSegmentationTool(QWidget* parent)
 
 	setupUi(this);
 
-	connect(inButton,				&QToolButton::clicked, this, &ccGraphicalSegmentationTool::segmentIn);
-	connect(outButton,				&QToolButton::clicked, this, &ccGraphicalSegmentationTool::segmentOut);
-	connect(exportSelectionButton,	&QToolButton::clicked, this, &ccGraphicalSegmentationTool::exportSelection);
-	connect(razButton,				&QToolButton::clicked, this, &ccGraphicalSegmentationTool::reset);
-	connect(optionsButton,			&QToolButton::clicked, this, &ccGraphicalSegmentationTool::options);
-	connect(validButton,			&QToolButton::clicked, this, &ccGraphicalSegmentationTool::apply);
-	connect(validAndDeleteButton,	&QToolButton::clicked, this, &ccGraphicalSegmentationTool::applyAndDelete);
-	connect(cancelButton,			&QToolButton::clicked, this, &ccGraphicalSegmentationTool::cancel);
-	connect(pauseButton,			&QToolButton::toggled, this, &ccGraphicalSegmentationTool::pauseSegmentationMode);
-	connect(addClassToolButton,		&QToolButton::clicked, this, &ccGraphicalSegmentationTool::setClassificationValue);
+	connect(inButton, &QToolButton::clicked, this, &ccGraphicalSegmentationTool::segmentIn);
+	connect(outButton, &QToolButton::clicked, this, &ccGraphicalSegmentationTool::segmentOut);
+	connect(exportSelectionButton, &QToolButton::clicked, this, &ccGraphicalSegmentationTool::exportSelection);
+	connect(razButton, &QToolButton::clicked, this, &ccGraphicalSegmentationTool::reset);
+	connect(optionsButton, &QToolButton::clicked, this, &ccGraphicalSegmentationTool::options);
+	connect(validButton, &QToolButton::clicked, this, &ccGraphicalSegmentationTool::apply);
+	connect(validAndDeleteButton, &QToolButton::clicked, this, &ccGraphicalSegmentationTool::applyAndDelete);
+	connect(cancelButton, &QToolButton::clicked, this, &ccGraphicalSegmentationTool::cancel);
+	connect(pauseButton, &QToolButton::toggled, this, &ccGraphicalSegmentationTool::pauseSegmentationMode);
+	connect(addClassToolButton, &QToolButton::clicked, this, &ccGraphicalSegmentationTool::setClassificationValue);
 
 	//selection modes
-	connect(actionSetPolylineSelection,			&QAction::triggered,	this,	&ccGraphicalSegmentationTool::doSetPolylineSelection);
-	connect(actionSetRectangularSelection,		&QAction::triggered,	this,	&ccGraphicalSegmentationTool::doSetRectangularSelection);
-	//import/export options
-	connect(actionUseExistingPolyline,			&QAction::triggered,	this,	&ccGraphicalSegmentationTool::doActionUseExistingPolyline);
-	connect(actionExportSegmentationPolyline,	&QAction::triggered,	this,	&ccGraphicalSegmentationTool::doExportSegmentationPolyline);
+	connect(actionSetPolylineSelection, &QAction::triggered, this, &ccGraphicalSegmentationTool::doSetPolylineSelection);
+	connect(actionSetRectangularSelection, &QAction::triggered, this, &ccGraphicalSegmentationTool::doSetRectangularSelection);
+
+	connect(actionUseExistingPolyline, &QAction::triggered, this, &ccGraphicalSegmentationTool::doActionUseExistingPolyline);
+	connect(actionExportSegmentationPolyline, &QAction::triggered, this, &ccGraphicalSegmentationTool::doExportSegmentationPolyline);
 
 	//add shortcuts
 	addOverriddenShortcut(Qt::Key_Space);	//space bar for the "pause" button
@@ -99,19 +112,21 @@ ccGraphicalSegmentationTool::ccGraphicalSegmentationTool(QWidget* parent)
 	addOverriddenShortcut(Qt::Key_Return);	//return key for the "apply" button
 	addOverriddenShortcut(Qt::Key_Delete);	//delete key for the "apply and delete" button
 	addOverriddenShortcut(Qt::Key_Tab);		//tab key to switch between rectangular and polygonal selection modes
-	addOverriddenShortcut(Qt::Key_I);		//'I' key for the "segment in" button
-	addOverriddenShortcut(Qt::Key_O);		//'O' key for the "segment out" button
-	addOverriddenShortcut(Qt::Key_C);		//'C' key for the "classify" button
-	addOverriddenShortcut(Qt::Key_E);		//'E' key for the "export" button
+	//addOverriddenShortcut(Qt::Key_I);		//'I' key for the "segment in" button
+	//addOverriddenShortcut(Qt::Key_O);		//'O' key for the "segment out" button
+	//addOverriddenShortcut(Qt::Key_C);		//'C' key for the "classify" button
+	addOverriddenShortcut(Qt::Key_Q);		//'E' key for the "export" button
+	//QAbstractButton::setShortcut(Qt::Ctrl+F3);
+
 	connect(this, &ccOverlayDialog::shortcutTriggered, this, &ccGraphicalSegmentationTool::onShortcutTriggered);
 
-	QMenu *selectionModeMenu = new QMenu(this);
+	QMenu* selectionModeMenu = new QMenu(this);
 	selectionModeMenu->addAction(actionSetPolylineSelection);
 	selectionModeMenu->addAction(actionSetRectangularSelection);
-	selectionModelButton->setDefaultAction(actionSetPolylineSelection);
+	selectionModelButton->setDefaultAction(actionSetRectangularSelection);
 	selectionModelButton->setMenu(selectionModeMenu);
 
-	QMenu *importExportMenu = new QMenu(this);
+	QMenu* importExportMenu = new QMenu(this);
 	importExportMenu->addAction(actionUseExistingPolyline);
 	importExportMenu->addAction(actionExportSegmentationPolyline);
 	loadSaveToolButton->setMenu(importExportMenu);
@@ -159,19 +174,19 @@ void ccGraphicalSegmentationTool::onShortcutTriggered(int key)
 		//pauseButton->toggle();
 		return;
 
-	case Qt::Key_I:
-		segmentIn();
-		return;
+		/*case Qt::Key_I:
+			segmentIn();
+			return;
 
-	case Qt::Key_O:
-		segmentOut();
-		return;
+		case Qt::Key_O:
+			segmentOut();
+			return;
 
-	case Qt::Key_C:
-		setClassificationValue();
-		return;
+		case Qt::Key_C:
+			setClassificationValue();
+			return;*/
 
-	case Qt::Key_E:
+	case Qt::Key_Q:
 		exportSelection();
 		return;
 
@@ -181,11 +196,11 @@ void ccGraphicalSegmentationTool::onShortcutTriggered(int key)
 		//validButton->click();
 		return;
 
-	case Qt::Key_Delete:
-		if (m_somethingHasChanged)
-			applyAndDelete();
-		//validAndDeleteButton->click();
-		return;
+		//case Qt::Key_Delete:
+		//	if (m_somethingHasChanged)
+		//		applyAndDelete();
+		//	//validAndDeleteButton->click();
+		//	return;
 
 	case Qt::Key_Escape:
 		cancel();
@@ -197,6 +212,7 @@ void ccGraphicalSegmentationTool::onShortcutTriggered(int key)
 			doSetPolylineSelection();
 		else
 			doSetRectangularSelection();
+
 		return;
 
 	default:
@@ -205,7 +221,7 @@ void ccGraphicalSegmentationTool::onShortcutTriggered(int key)
 	}
 }
 
-bool ccGraphicalSegmentationTool::linkWith(ccGLWindowInterface *win)
+bool ccGraphicalSegmentationTool::linkWith(ccGLWindowInterface* win)
 {
 	assert(m_segmentationPoly);
 
@@ -227,10 +243,10 @@ bool ccGraphicalSegmentationTool::linkWith(ccGLWindowInterface *win)
 
 	if (m_associatedWin)
 	{
-		connect(m_associatedWin->signalEmitter(), &ccGLWindowSignalEmitter::leftButtonClicked,	this, &ccGraphicalSegmentationTool::addPointToPolyline);
-		connect(m_associatedWin->signalEmitter(), &ccGLWindowSignalEmitter::rightButtonClicked,	this, &ccGraphicalSegmentationTool::closePolyLine);
-		connect(m_associatedWin->signalEmitter(), &ccGLWindowSignalEmitter::mouseMoved,			this, &ccGraphicalSegmentationTool::updatePolyLine);
-		connect(m_associatedWin->signalEmitter(), &ccGLWindowSignalEmitter::buttonReleased,		this, &ccGraphicalSegmentationTool::closeRectangle);
+		connect(m_associatedWin->signalEmitter(), &ccGLWindowSignalEmitter::leftButtonClicked, this, &ccGraphicalSegmentationTool::addPointToPolyline);
+		connect(m_associatedWin->signalEmitter(), &ccGLWindowSignalEmitter::rightButtonClicked, this, &ccGraphicalSegmentationTool::closePolyLine);
+		connect(m_associatedWin->signalEmitter(), &ccGLWindowSignalEmitter::mouseMoved, this, &ccGraphicalSegmentationTool::updatePolyLine);
+		connect(m_associatedWin->signalEmitter(), &ccGLWindowSignalEmitter::buttonReleased, this, &ccGraphicalSegmentationTool::closeRectangle);
 
 		if (m_segmentationPoly)
 		{
@@ -268,7 +284,7 @@ bool ccGraphicalSegmentationTool::start()
 	return ccOverlayDialog::start();
 }
 
-void ccGraphicalSegmentationTool::prepareEntityForRemoval(ccHObject *entity, bool unallocateVisibilityArrays)
+void ccGraphicalSegmentationTool::prepareEntityForRemoval(ccHObject* entity, bool unallocateVisibilityArrays)
 {
 	if (!entity)
 	{
@@ -291,7 +307,7 @@ void ccGraphicalSegmentationTool::prepareEntityForRemoval(ccHObject *entity, boo
 	// specific case: we may have automatically hidden the mesh or the polyline associated to a cloud
 	if (entity->isKindOf(CC_TYPES::POINT_CLOUD))
 	{
-		ccGenericPointCloud* cloud = static_cast<ccGenericPointCloud *>(entity);
+		ccGenericPointCloud* cloud = static_cast<ccGenericPointCloud*>(entity);
 
 		ccGenericMesh* associatedMesh = nullptr;
 		if (ccGenericMesh::IsCloudVerticesOfMesh(cloud, &associatedMesh) && associatedMesh)
@@ -311,9 +327,9 @@ void ccGraphicalSegmentationTool::prepareEntityForRemoval(ccHObject *entity, boo
 
 void ccGraphicalSegmentationTool::removeAllEntities()
 {
-	for (QSet<ccHObject *>::const_iterator p = m_toSegment.constBegin(); p != m_toSegment.constEnd(); ++p)
+	for (QSet<ccHObject*>::const_iterator p = m_toSegment.constBegin(); p != m_toSegment.constEnd(); ++p)
 	{
-		ccHObject *entity = *p;
+		ccHObject* entity = *p;
 
 		prepareEntityForRemoval(entity, true);
 	}
@@ -328,10 +344,10 @@ void ccGraphicalSegmentationTool::stop(bool accepted)
 	if (m_associatedWin)
 	{
 		m_associatedWin->displayNewMessage("Segmentation [OFF]",
-											ccGLWindowInterface::UPPER_CENTER_MESSAGE,
-											false,
-											2,
-											ccGLWindowInterface::MANUAL_SEGMENTATION_MESSAGE);
+			ccGLWindowInterface::UPPER_CENTER_MESSAGE,
+			false,
+			2,
+			ccGLWindowInterface::MANUAL_SEGMENTATION_MESSAGE);
 
 		m_associatedWin->setInteractionMode(ccGLWindowInterface::MODE_TRANSFORM_CAMERA);
 		m_associatedWin->setPickingMode(ccGLWindowInterface::DEFAULT_PICKING);
@@ -354,19 +370,19 @@ void ccGraphicalSegmentationTool::stop(bool accepted)
 	{
 		if (item != nullptr)
 		{
-			item->setEnabled(false);
+			item->setEnabled(true);
 		}
 	}
-	m_disableOnClose.clear();
+	//m_disableOnClose.clear();
 }
 
 void ccGraphicalSegmentationTool::reset()
 {
 	if (m_somethingHasChanged)
 	{
-		for (QSet<ccHObject *>::const_iterator p = m_toSegment.constBegin(); p != m_toSegment.constEnd(); ++p)
+		for (QSet<ccHObject*>::const_iterator p = m_toSegment.constBegin(); p != m_toSegment.constEnd(); ++p)
 		{
-			ccGenericPointCloud *asCloud = ccHObjectCaster::ToGenericPointCloud(*p);
+			ccGenericPointCloud* asCloud = ccHObjectCaster::ToGenericPointCloud(*p);
 			if (asCloud)
 			{
 				asCloud->unallocateVisibilityArray();
@@ -386,7 +402,7 @@ void ccGraphicalSegmentationTool::reset()
 	loadSaveToolButton->setDefaultAction(actionUseExistingPolyline);
 }
 
-bool ccGraphicalSegmentationTool::addEntity(ccHObject *entity, bool silent/*=false*/)
+bool ccGraphicalSegmentationTool::addEntity(ccHObject* entity, bool silent/*=false*/)
 {
 	if (!entity)
 	{
@@ -401,9 +417,9 @@ bool ccGraphicalSegmentationTool::addEntity(ccHObject *entity, bool silent/*=fal
 
 	if (entity->isKindOf(CC_TYPES::POINT_CLOUD))
 	{
-		ccGenericPointCloud *cloud = ccHObjectCaster::ToGenericPointCloud(entity);
+		ccGenericPointCloud* cloud = ccHObjectCaster::ToGenericPointCloud(entity);
 
-		ccGenericMesh *associatedMesh = nullptr;
+		ccGenericMesh* associatedMesh = nullptr;
 		if (ccGenericMesh::IsCloudVerticesOfMesh(cloud, &associatedMesh))
 		{
 			assert(nullptr != associatedMesh);
@@ -421,7 +437,7 @@ bool ccGraphicalSegmentationTool::addEntity(ccHObject *entity, bool silent/*=fal
 			associatedMesh->setVisible(false);
 		}
 
-		ccPolyline *associatedPolyline = nullptr;
+		ccPolyline* associatedPolyline = nullptr;
 		if (ccPolyline::IsCloudVerticesOfPolyline(cloud, &associatedPolyline))
 		{
 			assert(nullptr != associatedPolyline);
@@ -477,7 +493,7 @@ bool ccGraphicalSegmentationTool::addEntity(ccHObject *entity, bool silent/*=fal
 			return false;
 		}
 
-		ccGenericMesh *mesh = ccHObjectCaster::ToGenericMesh(entity);
+		ccGenericMesh* mesh = ccHObjectCaster::ToGenericMesh(entity);
 		assert(mesh);
 
 		//DGM: the code below is useless since we don't allow CC_TYPES::SUB_MESH entities (see above)
@@ -503,7 +519,7 @@ bool ccGraphicalSegmentationTool::addEntity(ccHObject *entity, bool silent/*=fal
 		//	}
 		//}
 
-		ccGenericPointCloud *vertices = mesh->getAssociatedCloud();
+		ccGenericPointCloud* vertices = mesh->getAssociatedCloud();
 		if (!vertices)
 		{
 			assert(false);
@@ -528,10 +544,10 @@ bool ccGraphicalSegmentationTool::addEntity(ccHObject *entity, bool silent/*=fal
 	}
 	else if (entity->isKindOf(CC_TYPES::POLY_LINE))
 	{
-		ccPolyline *poly = ccHObjectCaster::ToPolyline(entity);
+		ccPolyline* poly = ccHObjectCaster::ToPolyline(entity);
 		assert(poly);
 
-		ccGenericPointCloud *verticesCloud = dynamic_cast<ccGenericPointCloud *>(poly->getAssociatedCloud());
+		ccGenericPointCloud* verticesCloud = dynamic_cast<ccGenericPointCloud*>(poly->getAssociatedCloud());
 		if (!verticesCloud)
 		{
 			assert(false);
@@ -578,9 +594,118 @@ unsigned ccGraphicalSegmentationTool::getNumberOfValidEntities() const
 	return static_cast<unsigned>(m_toSegment.size());
 }
 
+//void ccGraphicalSegmentationTool::updatePolyLine(int x, int y, Qt::MouseButtons buttons)
+//{
+//	//process not started yet?
+//	if ((m_state & RUNNING) == 0)
+//	{
+//		return;
+//	}
+//	if (!m_associatedWin)
+//	{
+//		assert(false);
+//		return;
+//	}
+//
+//	assert(m_polyVertices);
+//	assert(m_segmentationPoly);
+//
+//	unsigned vertCount = m_polyVertices->size();
+//
+//	//new point (expressed relatively to the screen center)
+//	QPointF pos2D = m_associatedWin->toCenteredGLCoordinates(x, y);
+//	CCVector3 P(static_cast<PointCoordinateType>(pos2D.x()),
+//		static_cast<PointCoordinateType>(pos2D.y()),
+//		0);
+//
+//	if (m_state & RECTANGLE)
+//	{
+//		ccLog::Print("rectangle drawing");
+//
+//		// Define bounding box around point P with a buffer (0.8 here)
+//		CCVector3 minCorner(P.x - 30.8, P.y - 30.8, P.z - 30.8);
+//		CCVector3 maxCorner(P.x + 30.8, P.y + 30.8, P.z + 30.8);
+//
+//		// Ensure we have exactly 4 vertices for the rectangle
+//		if (vertCount != 4)
+//			m_polyVertices->resize(4);
+//
+//		// Set the 4 corners of the rectangle (bounding box)
+//		CCVector3* A = const_cast<CCVector3*>(m_polyVertices->getPointPersistentPtr(0));
+//		CCVector3* B = const_cast<CCVector3*>(m_polyVertices->getPointPersistentPtr(1));
+//		CCVector3* C = const_cast<CCVector3*>(m_polyVertices->getPointPersistentPtr(2));
+//		CCVector3* D = const_cast<CCVector3*>(m_polyVertices->getPointPersistentPtr(3));
+//
+//		*A = CCVector3(minCorner.x, minCorner.y, 0);  // Bottom-left
+//		*B = CCVector3(maxCorner.x, minCorner.y, 0);  // Bottom-right
+//		*C = CCVector3(maxCorner.x, maxCorner.y, 0);  // Top-right
+//		*D = CCVector3(minCorner.x, maxCorner.y, 0);  // Top-left
+//
+//		// Update the segmentation polygon indices
+//		if (vertCount != 4)
+//		{
+//			m_segmentationPoly->clear();
+//			if (!m_segmentationPoly->addPointIndex(0, 4))
+//			{
+//				ccLog::Error("Out of memory!");
+//				allowPolylineExport(false);
+//				return;
+//			}
+//			m_segmentationPoly->setClosed(true);
+//		}
+//
+//		// Log the vertices (for debugging purposes)
+//		ccLog::Print("Vertex A: (%f, %f, %f)", A->x, A->y, A->z);
+//		ccLog::Print("Vertex B: (%f, %f, %f)", B->x, B->y, B->z);
+//		ccLog::Print("Vertex C: (%f, %f, %f)", C->x, C->y, C->z);
+//		ccLog::Print("Vertex D: (%f, %f, %f)", D->x, D->y, D->z);
+//
+//		////we need 4 points for the rectangle!
+//		//if (vertCount != 4)
+//		//	m_polyVertices->resize(4);
+//
+//		//const CCVector3* A = m_polyVertices->getPointPersistentPtr(0);
+//		//CCVector3* B = const_cast<CCVector3*>(m_polyVertices->getPointPersistentPtr(1));
+//		//CCVector3* C = const_cast<CCVector3*>(m_polyVertices->getPointPersistentPtr(2));
+//		//CCVector3* D = const_cast<CCVector3*>(m_polyVertices->getPointPersistentPtr(3));
+//		//*B = CCVector3(A->x, P.y, 0);
+//		//*C = P;
+//		//*D = CCVector3(P.x, A->y, 0);
+//
+//		//if (vertCount != 4)
+//		//{
+//		//	m_segmentationPoly->clear();
+//		//	if (!m_segmentationPoly->addPointIndex(0, 4))
+//		//	{
+//		//		ccLog::Error("Out of memory!");
+//		//		allowPolylineExport(false);
+//		//		return;
+//		//	}
+//		//	m_segmentationPoly->setClosed(true);
+//		//}
+//
+//		/*ccLog::Print("Vertex A: (%f, %f, %f)", A->x, A->y, A->z);
+//		ccLog::Print("Vertex B: (%f, %f, %f)", B->x, B->y, B->z);
+//		ccLog::Print("Vertex C: (%f, %f, %f)", C->x, C->y, C->z);
+//		ccLog::Print("Vertex D: (%f, %f, %f)", D->x, D->y, D->z);*/
+//	}
+//	else if (m_state & POLYLINE)
+//	{
+//		if (vertCount < 2)
+//			return;
+//		//we replace last point by the current one
+//		CCVector3* lastP = const_cast<CCVector3*>(m_polyVertices->getPointPersistentPtr(vertCount - 1));
+//		*lastP = P;
+//	}
+//
+//	// Redraw the window to update the display
+//	m_associatedWin->redraw();
+//	m_associatedWin->redraw(true, false);
+//}
+
 void ccGraphicalSegmentationTool::updatePolyLine(int x, int y, Qt::MouseButtons buttons)
 {
-	//process not started yet?
+	// process not started yet?
 	if ((m_state & RUNNING) == 0)
 	{
 		return;
@@ -596,22 +721,22 @@ void ccGraphicalSegmentationTool::updatePolyLine(int x, int y, Qt::MouseButtons 
 
 	unsigned vertCount = m_polyVertices->size();
 
-	//new point (expressed relatively to the screen center)
-	QPointF pos2D = m_associatedWin->toCenteredGLCoordinates(x, y);
+	// new point (expressed relatively to the screen center)
+	QPointF   pos2D = m_associatedWin->toCenteredGLCoordinates(x, y);
 	CCVector3 P(static_cast<PointCoordinateType>(pos2D.x()),
-				static_cast<PointCoordinateType>(pos2D.y()),
-				0);
+		static_cast<PointCoordinateType>(pos2D.y()),
+		0);
 
 	if (m_state & RECTANGLE)
 	{
-		//we need 4 points for the rectangle!
+		// we need 4 points for the rectangle!
 		if (vertCount != 4)
 			m_polyVertices->resize(4);
 
-		const CCVector3 *A = m_polyVertices->getPointPersistentPtr(0);
-		CCVector3 *B = const_cast<CCVector3 *>(m_polyVertices->getPointPersistentPtr(1));
-		CCVector3 *C = const_cast<CCVector3 *>(m_polyVertices->getPointPersistentPtr(2));
-		CCVector3 *D = const_cast<CCVector3 *>(m_polyVertices->getPointPersistentPtr(3));
+		const CCVector3* A = m_polyVertices->getPointPersistentPtr(0);
+		CCVector3* B = const_cast<CCVector3*>(m_polyVertices->getPointPersistentPtr(1));
+		CCVector3* C = const_cast<CCVector3*>(m_polyVertices->getPointPersistentPtr(2));
+		CCVector3* D = const_cast<CCVector3*>(m_polyVertices->getPointPersistentPtr(3));
 		*B = CCVector3(A->x, P.y, 0);
 		*C = P;
 		*D = CCVector3(P.x, A->y, 0);
@@ -632,16 +757,18 @@ void ccGraphicalSegmentationTool::updatePolyLine(int x, int y, Qt::MouseButtons 
 	{
 		if (vertCount < 2)
 			return;
-		//we replace last point by the current one
-		CCVector3 *lastP = const_cast<CCVector3 *>(m_polyVertices->getPointPersistentPtr(vertCount - 1));
+		// we replace last point by the current one
+		CCVector3* lastP = const_cast<CCVector3*>(m_polyVertices->getPointPersistentPtr(vertCount - 1));
 		*lastP = P;
 	}
 
 	m_associatedWin->redraw(true, false);
 }
 
+
 void ccGraphicalSegmentationTool::addPointToPolylineExt(int x, int y, bool allowClicksOutside)
 {
+	ccLog::Print("adding points");
 	if ((m_state & STARTED) == 0)
 	{
 		return;
@@ -652,9 +779,9 @@ void ccGraphicalSegmentationTool::addPointToPolylineExt(int x, int y, bool allow
 		return;
 	}
 
-	if (	!allowClicksOutside
-			&&	(x < 0 || y < 0 || x >= m_associatedWin->qtWidth() || y >= m_associatedWin->qtHeight())
-	   )
+	if (!allowClicksOutside
+		&& (x < 0 || y < 0 || x >= m_associatedWin->qtWidth() || y >= m_associatedWin->qtHeight())
+		)
 	{
 		//ignore clicks outside of the 3D view
 		return;
@@ -665,9 +792,9 @@ void ccGraphicalSegmentationTool::addPointToPolylineExt(int x, int y, bool allow
 	unsigned vertCount = m_polyVertices->size();
 
 	//particular case: we close the rectangular selection by a 2nd click
-	if (	m_rectangularSelection
-		&&	(vertCount == 4)
-		&&	(m_state & RUNNING) )
+	if (m_rectangularSelection
+		&& (vertCount == 4)
+		&& (m_state & RUNNING))
 	{
 		return;
 	}
@@ -675,8 +802,20 @@ void ccGraphicalSegmentationTool::addPointToPolylineExt(int x, int y, bool allow
 	//new point
 	QPointF pos2D = m_associatedWin->toCenteredGLCoordinates(x, y);
 	CCVector3 P(static_cast<PointCoordinateType>(pos2D.x()),
-				static_cast<PointCoordinateType>(pos2D.y()),
-				0);
+		static_cast<PointCoordinateType>(pos2D.y()),
+		0);
+
+	if (!m_firstPointClicked)
+	{
+		m_firstClickedPoint = P; // Store the first clicked point
+		m_firstPointClicked = true; // Set the flag to true
+		ccLog::Print(QString("First clicked point set at: (%1, %2, %3)")
+			.arg(m_firstClickedPoint.x)
+			.arg(m_firstClickedPoint.y)
+			.arg(m_firstClickedPoint.z));
+
+		//createBoundingBox(m_firstClickedPoint);
+	}
 
 	//CTRL key pressed at the same time?
 	bool ctrlKeyPressed = m_rectangularSelection || ((QApplication::keyboardModifiers() & Qt::ControlModifier) == Qt::ControlModifier);
@@ -684,6 +823,7 @@ void ccGraphicalSegmentationTool::addPointToPolylineExt(int x, int y, bool allow
 	//start new polyline?
 	if (((m_state & RUNNING) == 0) || vertCount == 0 || ctrlKeyPressed)
 	{
+
 		//reset state
 		m_state = (ctrlKeyPressed ? RECTANGLE : POLYLINE);
 		m_state |= STARTED;
@@ -717,6 +857,7 @@ void ccGraphicalSegmentationTool::addPointToPolylineExt(int x, int y, bool allow
 			bool altKeyPressed = ((QApplication::keyboardModifiers() & Qt::AltModifier) == Qt::AltModifier);
 			if (altKeyPressed)
 			{
+				ccLog::Print("alternated the point");
 				// reverse logic: we remove the last point
 				if (vertCount > 2)
 				{
@@ -724,7 +865,7 @@ void ccGraphicalSegmentationTool::addPointToPolylineExt(int x, int y, bool allow
 					m_segmentationPoly->resize(m_segmentationPoly->size() - 1);
 
 					//we replace last but one point by the current one
-					CCVector3 *lastP = const_cast<CCVector3*>(m_polyVertices->getPointPersistentPtr(vertCount - 2));
+					CCVector3* lastP = const_cast<CCVector3*>(m_polyVertices->getPointPersistentPtr(vertCount - 2));
 					*lastP = P;
 					m_polyVertices->invalidateBoundingBox();
 
@@ -744,7 +885,7 @@ void ccGraphicalSegmentationTool::addPointToPolylineExt(int x, int y, bool allow
 				}
 
 				//we replace last point by the current one
-				CCVector3 *lastP = const_cast<CCVector3*>(m_polyVertices->getPointPersistentPtr(vertCount - 1));
+				CCVector3* lastP = const_cast<CCVector3*>(m_polyVertices->getPointPersistentPtr(vertCount - 1));
 				*lastP = P;
 				//and add a new (equivalent) one
 				m_polyVertices->addPoint(P);
@@ -854,7 +995,14 @@ void ccGraphicalSegmentationTool::segmentOut()
 
 void ccGraphicalSegmentationTool::exportSelection()
 {
+	/*QString filePath = "C:/Users/HemaP/CloudCompare/build/qCC/Release/polygon.csv";
+	segmentation(true, CCCoreLib::NAN_VALUE, false, filePath);*/
+	ccLog::Print("export segmentated las");
+
 	segment(true, CCCoreLib::NAN_VALUE, true);
+
+	/*QString filePath = "C:/Users/HemaP/CloudCompare/build/qCC/Release/polygon.csv";
+	segment(true, CCCoreLib::NAN_VALUE, false, filePath);*/
 }
 
 void ccGraphicalSegmentationTool::segment(bool keepPointsInside, ScalarType classificationValue/*=CCCoreLib::NAN_VALUE*/, bool exportSelection/*=false*/)
@@ -913,7 +1061,7 @@ void ccGraphicalSegmentationTool::segment(bool keepPointsInside, ScalarType clas
 
 	// for each selected entity
 	int errorCount = 0;
-	for (QSet<ccHObject *>::const_iterator p = m_toSegment.constBegin(); p != m_toSegment.constEnd(); ++p)
+	for (QSet<ccHObject*>::const_iterator p = m_toSegment.constBegin(); p != m_toSegment.constEnd(); ++p)
 	{
 		ccHObject* entity = (*p);
 		ccGenericPointCloud* cloud = ccHObjectCaster::ToGenericPointCloud(*p);
@@ -962,7 +1110,7 @@ void ccGraphicalSegmentationTool::segment(bool keepPointsInside, ScalarType clas
 			}
 			classifSF = pc->getScalarField(sfIdx);
 			pc->showSF(true);
-			pc->setCurrentDisplayedScalarField(sfIdx);
+			//pc->setCurrentDisplayedScalarField(sfIdx);
 		}
 
 		// we project each point and we check if it falls inside the segmentation polyline
@@ -982,8 +1130,8 @@ void ccGraphicalSegmentationTool::segment(bool keepPointsInside, ScalarType clas
 				bool pointInside = false;
 				if (pointInFrustum || !polyInsideViewport) //we can only skip the test if the point is outside the viewport/frustum AND the polyline is fully inside the viewport
 				{
-					CCVector2 P2D(	static_cast<PointCoordinateType>(Q2D.x - half_w),
-									static_cast<PointCoordinateType>(Q2D.y - half_h));
+					CCVector2 P2D(static_cast<PointCoordinateType>(Q2D.x - half_w),
+						static_cast<PointCoordinateType>(Q2D.y - half_h));
 
 					pointInside = CCCoreLib::ManualSegmentationTools::isPointInsidePoly(P2D, m_segmentationPoly);
 				}
@@ -1001,11 +1149,11 @@ void ccGraphicalSegmentationTool::segment(bool keepPointsInside, ScalarType clas
 					assert(keepPointsInside == true);
 					visibilityArray[i] = (pointInside ? CCCoreLib::POINT_VISIBLE : CCCoreLib::POINT_HIDDEN);
 
-					if (pointInside)
-					{
-						// (exported points or triangles will be hidden until the Segment tool is closed)
-						outVisibilityArray[i] = CCCoreLib::POINT_HIDDEN;
-					}
+					//if (pointInside)
+					//{
+					//	// (exported points or triangles will be hidden until the Segment tool is closed)
+					//	outVisibilityArray[i] = CCCoreLib::POINT_HIDDEN;
+					//}
 				}
 				else
 				{
@@ -1020,8 +1168,75 @@ void ccGraphicalSegmentationTool::segment(bool keepPointsInside, ScalarType clas
 			classifSF->computeMinAndMax();
 		}
 
+		//if (exportSelection)
+		//{
+		//	if (entity->isKindOf(CC_TYPES::POINT_CLOUD))
+		//	{
+		//		ccGenericPointCloud* segmentedCloud = cloud->createNewCloudFromVisibilitySelection();
+		//		if (segmentedCloud != nullptr)
+		//		{
+		//			if (segmentedCloud->size() != 0)
+		//			{
+		//				segmentedCloud->setName(cloud->getName() + ".part");
+		//				MainWindow::TheInstance()->addToDB(segmentedCloud, false, true, false, false);
+		//				segmentedCloud->setEnabled(false);
+		//				m_enableOnClose.insert(segmentedCloud);
+		//				m_disableOnClose.insert(entity);
+		//			}
+		//			else // empty result: we ignore it
+		//			{
+		//				delete segmentedCloud;
+		//				segmentedCloud = nullptr;
+		//			}
+		//		}
+		//		else
+		//		{
+		//			ccLog::Warning("Nothing to export, selection is empty");
+		//			return;
+		//		}
+		//	}
+		//	else if (entity->isKindOf(CC_TYPES::MESH))
+		//	{
+		//		ccMesh* mesh = ccHObjectCaster::ToMesh(entity);
+		//		ccMesh* segmentedMesh = mesh->createNewMeshFromSelection(false);
+		//		if (segmentedMesh != nullptr)
+		//		{
+		//			if (segmentedMesh->size() != 0)
+		//			{
+		//				segmentedMesh->setName(cloud->getName() + ".part");
+		//				MainWindow::TheInstance()->addToDB(segmentedMesh, false, true, false, false);
+		//				segmentedMesh->setEnabled(false);
+		//				m_enableOnClose.insert(segmentedMesh);
+		//				m_disableOnClose.insert(entity);
+		//			}
+		//			else // empty result: we ignore it
+		//			{
+		//				delete segmentedMesh;
+		//				segmentedMesh = nullptr;
+		//			}
+		//		}
+		//		else
+		//		{
+		//			ccLog::Warning("Nothing to export, selection is empty");
+		//			return;
+		//		}
+		//	}
+		//	else
+		//	{
+		//		ccLog::Warning("Entity type is not supported in 'export selection' mode, only points clouds and meshes are accepted");
+		//		return;
+		//	}
+		//	visibilityArray = outVisibilityArray; // show only the remaining points
+		//}
+
+		//3D view code
+
+		static int segmentedCloudCounter = 1;
 		if (exportSelection)
 		{
+			ccGLWindow* currentView = nullptr;
+			ccGenericPointCloud* deleted_cloud = nullptr;
+
 			if (entity->isKindOf(CC_TYPES::POINT_CLOUD))
 			{
 				ccGenericPointCloud* segmentedCloud = cloud->createNewCloudFromVisibilitySelection();
@@ -1029,11 +1244,152 @@ void ccGraphicalSegmentationTool::segment(bool keepPointsInside, ScalarType clas
 				{
 					if (segmentedCloud->size() != 0)
 					{
-						segmentedCloud->setName(cloud->getName() + ".part");
+						//ccLog::Print(QString("Deleted cloud at the beginning: %1").arg(deleted_cloud->getName()));
+						segmentedCloud->setName(cloud->getName() + QString(".%1part").arg(segmentedCloudCounter));
+						segmentedCloudCounter++;
+
 						MainWindow::TheInstance()->addToDB(segmentedCloud, false, true, false, false);
-						segmentedCloud->setEnabled(false);
+
+						segmentedCloud->setEnabled(true);
 						m_enableOnClose.insert(segmentedCloud);
 						m_disableOnClose.insert(entity);
+
+						//ccGLWindowInterface* newView = MainWindow::TheInstance()->new3DView();
+						//newView->addToOwnDB(segmentedCloud, true);
+						//newView->zoomGlobal(); 
+						//newView->redraw();
+
+						//QWidget* viewWidget = dynamic_cast<QWidget*>(newView);
+						//if (viewWidget)
+						//{
+						//	viewWidget->show(); // Show the widget if it is a QWidget
+						//}
+
+						std::vector<ccGLWindowInterface*> glWindows;
+						MainWindow* mainWindow = MainWindow::TheInstance();
+						mainWindow->GetGLWindows(glWindows);
+
+						for (ccGLWindowInterface* win : glWindows) {
+							if (win) {
+								ccLog::Print(QString("Active window ID: %1").arg(win->getUniqueID()));
+							}
+						}
+
+						ccGLWindow* targetWin = nullptr;
+
+						// Iterate over all active 3D views
+						for (ccGLWindowInterface* win : glWindows)
+						{
+							if (win && win->getUniqueID() == 2)
+							{
+								targetWin = dynamic_cast<ccGLWindow*>(win);
+
+								if (targetWin)
+								{
+									ccLog::Print("Found 3D view with unique ID 2");
+
+									ccHObject* root = targetWin->getOwnDB();
+									if (root)
+									{
+										// Iterate through children and remove them based on condition
+										for (int i = static_cast<int>(root->getChildrenNumber()) - 1; i >= 0; --i)
+										{
+											ccHObject* child = root->getChild(i);
+											if (child)
+											{
+												root->removeChild(child);
+												delete child;
+
+											}
+										}
+									}
+
+									//heading = 0.0;
+									//heading = qFloor(heading);
+									//XInRadians = -90.0;
+									//XInRadians = qFloor(XInRadians);
+									//ZInRadians = 0.0;
+									//ZInRadians = qFloor(ZInRadians);
+
+									//if (targetWin)
+									//{
+									//	ccGLMatrixd mat = getMatrix();
+									//	targetWin->signalEmitter()->blockSignals(true);
+									//	targetWin->setBaseViewMat(mat);
+									//	targetWin->signalEmitter()->blockSignals(false);
+									//	//targetWin->setFov(50.0);
+									//	//targetWin->setPerspectiveState(true, true);
+									//	targetWin->setFov(1.0);
+									//	targetWin->setPerspectiveState(true, true);
+
+									//	targetWin->refresh();
+									//	targetWin->redraw();
+									//}
+
+									targetWin->addToOwnDB(segmentedCloud, true);
+									targetWin->zoomGlobal();
+									targetWin->refresh();
+									targetWin->redraw();
+
+									// If possible, show the widget associated with the window
+									QWidget* viewWidget = dynamic_cast<QWidget*>(targetWin);
+									if (viewWidget)
+									{
+										viewWidget->show();
+									}
+								}
+								break; // Found the window, exit the loop
+							}
+						}
+
+						if (!targetWin) // Create a new view if it doesn't exist
+						{
+							ccGLWindowInterface* newView = mainWindow->new3DView();
+							if (deleted_cloud != nullptr)
+							{
+								newView->removeFromOwnDB(deleted_cloud);
+							}
+							else {
+								ccLog::Print("last cloud was not found");
+							}
+
+							/*heading = 0.0;
+							heading = qFloor(heading);
+							XInRadians = -90.0;
+							XInRadians = qFloor(XInRadians);
+							ZInRadians = 0.0;
+							ZInRadians = qFloor(ZInRadians);*/
+
+							//if (newView)
+							//{
+							//	ccGLMatrixd mat = getMatrix();
+							//	newView->signalEmitter()->blockSignals(true);
+							//	newView->setBaseViewMat(mat);
+							//	newView->signalEmitter()->blockSignals(false);
+							//	//targetWin->setFov(50.0);
+							//	//targetWin->setPerspectiveState(true, true);
+							//	targetWin->setFov(1.0);
+							//	targetWin->setPerspectiveState(true, true);
+
+							//	newView->refresh();
+							//	newView->redraw();
+							//}
+
+							newView->addToOwnDB(segmentedCloud, true);
+							newView->zoomGlobal();
+							newView->redraw();
+
+							QWidget* viewWidget = dynamic_cast<QWidget*>(newView);
+							if (viewWidget)
+							{
+								viewWidget->show();
+							}
+						}
+						deleted_cloud = segmentedCloud;
+						ccLog::Print(QString("Deleted cloud: %1").arg(deleted_cloud->getName()));
+
+						mainWindow->m_mdiArea->tileSubWindows();
+						//mainWindow->m_UI->actionEnableCameraLink->setCheckable(true);
 					}
 					else // empty result: we ignore it
 					{
@@ -1051,7 +1407,6 @@ void ccGraphicalSegmentationTool::segment(bool keepPointsInside, ScalarType clas
 			{
 				ccMesh* mesh = ccHObjectCaster::ToMesh(entity);
 				ccMesh* segmentedMesh = mesh->createNewMeshFromSelection(false);
-
 				if (segmentedMesh != nullptr)
 				{
 					if (segmentedMesh->size() != 0)
@@ -1061,6 +1416,12 @@ void ccGraphicalSegmentationTool::segment(bool keepPointsInside, ScalarType clas
 						segmentedMesh->setEnabled(false);
 						m_enableOnClose.insert(segmentedMesh);
 						m_disableOnClose.insert(entity);
+						//Create a new 3D view and show the segmented mesh
+						ccGLWindow* newWin = new ccGLWindow();
+						newWin->setWindowTitle("Segmented Mesh View");
+						newWin->addToOwnDB(segmentedMesh);
+						newWin->redraw();
+						newWin->show();
 					}
 					else // empty result: we ignore it
 					{
@@ -1076,11 +1437,12 @@ void ccGraphicalSegmentationTool::segment(bool keepPointsInside, ScalarType clas
 			}
 			else
 			{
-				ccLog::Warning("Entity type is not supported in 'export selection' mode, only points clouds and meshes are accepted");
+				ccLog::Warning("Entity type is not supported in 'export selection' mode, only point clouds and meshes are accepted");
 				return;
 			}
 			visibilityArray = outVisibilityArray; // show only the remaining points
 		}
+
 	}
 
 	if (errorCount != 0)
@@ -1109,6 +1471,820 @@ void ccGraphicalSegmentationTool::segment(bool keepPointsInside, ScalarType clas
 	}
 }
 
+//void ccGraphicalSegmentationTool::segment(bool keepPointsInside, ScalarType classificationValue/*=CCCoreLib::NAN_VALUE*/, bool exportSelection/*=false*/, const QString& csvFilePath/*=""*/)
+//{
+//	if (!m_associatedWin)
+//	{
+//		assert(false);
+//		return;
+//	}
+//
+//	if (!m_segmentationPoly)
+//	{
+//		ccLog::Error("No polyline defined!");
+//		return;
+//	}
+//
+//	if (!m_segmentationPoly->isClosed())
+//	{
+//		ccLog::Error("Define and/or close the segmentation polygon first! (right click to close)");
+//		return;
+//	}
+//
+//	// we must close the polyline if we are in RUNNING mode
+//	if ((m_state & POLYLINE) != 0 && (m_state & RUNNING) != 0)
+//	{
+//		QPoint mousePos = m_associatedWin->doMapFromGlobal(QCursor::pos());
+//		ccLog::Warning(QString("Polyline was not closed - we'll close it with the current mouse cursor position: (%1 ; %2)").arg(mousePos.x()).arg(mousePos.y()));
+//		addPointToPolylineExt(mousePos.x(), mousePos.y(), true);
+//		closePolyLine(0, 0);
+//	}
+//
+//	ccGLCameraParameters camera;
+//	m_associatedWin->getGLCameraParameters(camera);
+//	const double half_w = camera.viewport[2] / 2.0;
+//	const double half_h = camera.viewport[3] / 2.0;
+//
+//	// Check if the polyline is inside the frustum
+//	bool polyInsideViewport = true;
+//	{
+//		int vertexCount = static_cast<int>(m_segmentationPoly->size());
+//		for (int i = 0; i < vertexCount; ++i)
+//		{
+//			const CCVector3* P2D = m_segmentationPoly->getPoint(i);
+//
+//			if (P2D->x < -half_w || P2D->x > half_w
+//				|| P2D->y < -half_h || P2D->y > half_h)
+//			{
+//				polyInsideViewport = false;
+//				break;
+//			}
+//		}
+//	}
+//	ccLog::PrintDebug("Polyline is fully inside viewport: " + QString(polyInsideViewport ? "Yes" : "No"));
+//
+//	bool classificationMode = CCCoreLib::ScalarField::ValidValue(classificationValue);
+//
+//	// Create a list to store points inside the polygon for CSV export
+//	QList<CCVector3> pointsInside;
+//
+//	// For each selected entity
+//	int errorCount = 0;
+//	for (QSet<ccHObject*>::const_iterator p = m_toSegment.constBegin(); p != m_toSegment.constEnd(); ++p)
+//	{
+//		ccHObject* entity = (*p);
+//		ccGenericPointCloud* cloud = ccHObjectCaster::ToGenericPointCloud(*p);
+//		assert(cloud);
+//
+//		// Enable the visibility array if not done already
+//		if (!cloud->isVisibilityTableInstantiated() && !cloud->resetVisibilityArray())
+//		{
+//			++errorCount;
+//			continue;
+//		}
+//		ccGenericPointCloud::VisibilityTableType& visibilityArray = cloud->getTheVisibilityArray();
+//		ccGenericPointCloud::VisibilityTableType outVisibilityArray;
+//		if (exportSelection) // Copy the current visibility array
+//		{
+//			outVisibilityArray = visibilityArray;
+//		}
+//
+//		assert(!visibilityArray.empty());
+//
+//		int cloudSize = static_cast<int>(cloud->size());
+//
+//		// Check for classification value and handle accordingly
+//		CCCoreLib::ScalarField* classifSF = nullptr;
+//		if (classificationMode)
+//		{
+//			ccPointCloud* pc = ccHObjectCaster::ToPointCloud(*p);
+//			if (!pc)
+//			{
+//				ccLog::Warning("Can't apply classification to entity " + (*p)->getName());
+//				continue;
+//			}
+//
+//			// Check that the 'Classification' scalar field exists
+//			int sfIdx = pc->getScalarFieldIndexByName("Classification");
+//			if (sfIdx < 0)
+//			{
+//				// Create the scalar field Classification if needed
+//				sfIdx = pc->addScalarField("Classification");
+//				if (sfIdx < 0)
+//				{
+//					ccLog::Error(tr("Not enough memory"));
+//					return;
+//				}
+//			}
+//			classifSF = pc->getScalarField(sfIdx);
+//			pc->showSF(true);
+//			pc->setCurrentDisplayedScalarField(sfIdx);
+//		}
+//
+//		// Project each point and check if it falls inside the segmentation polyline
+//#if defined(_OPENMP)
+//#pragma omp parallel for num_threads(omp_get_max_threads())
+//#endif
+//		for (int i = 0; i < cloudSize; ++i)
+//		{
+//			if (visibilityArray[i] == CCCoreLib::POINT_VISIBLE)
+//			{
+//				const CCVector3* P3D = cloud->getPoint(i);
+//
+//				CCVector3d Q2D;
+//				bool pointInFrustum = false;
+//				camera.project(*P3D, Q2D, &pointInFrustum);
+//
+//				bool pointInside = false;
+//				if (pointInFrustum || !polyInsideViewport)
+//				{
+//					CCVector2 P2D(static_cast<PointCoordinateType>(Q2D.x - half_w),
+//						static_cast<PointCoordinateType>(Q2D.y - half_h));
+//
+//					pointInside = CCCoreLib::ManualSegmentationTools::isPointInsidePoly(P2D, m_segmentationPoly);
+//				}
+//
+//				if (classifSF)
+//				{
+//					if (pointInside)
+//					{
+//						classifSF->setValue(i, classificationValue);
+//						// Add the point to the list for CSV export
+//						pointsInside.append(*P3D);
+//					}
+//				}
+//				else if (exportSelection)
+//				{
+//					assert(keepPointsInside == true);
+//					visibilityArray[i] = (pointInside ? CCCoreLib::POINT_VISIBLE : CCCoreLib::POINT_HIDDEN);
+//
+//					if (pointInside)
+//					{
+//						outVisibilityArray[i] = CCCoreLib::POINT_HIDDEN;
+//						// Add the point to the list for CSV export
+//						pointsInside.append(*P3D);
+//					}
+//				}
+//				else
+//				{
+//					visibilityArray[i] = (keepPointsInside != pointInside ? CCCoreLib::POINT_HIDDEN : CCCoreLib::POINT_VISIBLE);
+//					if (keepPointsInside && pointInside)
+//					{
+//						pointsInside.append(*P3D);
+//					}
+//				}
+//			}
+//		}
+//
+//		if (classifSF)
+//		{
+//			classifSF->computeMinAndMax();
+//		}
+//
+//		if (exportSelection)
+//		{
+//			if (entity->isKindOf(CC_TYPES::POINT_CLOUD))
+//			{
+//				ccGenericPointCloud* segmentedCloud = cloud->createNewCloudFromVisibilitySelection();
+//				if (segmentedCloud != nullptr)
+//				{
+//					if (segmentedCloud->size() != 0)
+//					{
+//						segmentedCloud->setName(cloud->getName() + ".part");
+//						MainWindow::TheInstance()->addToDB(segmentedCloud, false, true, false, false);
+//						segmentedCloud->setEnabled(false);
+//						m_enableOnClose.insert(segmentedCloud);
+//						m_disableOnClose.insert(entity);
+//					}
+//					else
+//					{
+//						delete segmentedCloud;
+//						segmentedCloud = nullptr;
+//					}
+//				}
+//				else
+//				{
+//					ccLog::Warning("Nothing to export, selection is empty");
+//					return;
+//				}
+//			}
+//			else if (entity->isKindOf(CC_TYPES::MESH))
+//			{
+//				ccMesh* mesh = ccHObjectCaster::ToMesh(entity);
+//				ccMesh* segmentedMesh = mesh->createNewMeshFromSelection(false);
+//
+//				if (segmentedMesh != nullptr)
+//				{
+//					if (segmentedMesh->size() != 0)
+//					{
+//						segmentedMesh->setName(cloud->getName() + ".part");
+//						MainWindow::TheInstance()->addToDB(segmentedMesh, false, true, false, false);
+//						segmentedMesh->setEnabled(false);
+//						m_enableOnClose.insert(segmentedMesh);
+//						m_disableOnClose.insert(entity);
+//					}
+//					else
+//					{
+//						delete segmentedMesh;
+//						segmentedMesh = nullptr;
+//					}
+//				}
+//				else
+//				{
+//					ccLog::Warning("Nothing to export, selection is empty");
+//					return;
+//				}
+//			}
+//			else
+//			{
+//				ccLog::Warning("Entity type is not supported in 'export selection' mode, only points clouds and meshes are accepted");
+//				return;
+//			}
+//			visibilityArray = outVisibilityArray;
+//		}
+//	}
+//
+//	if (errorCount != 0)
+//	{
+//		if (errorCount == m_toSegment.size())
+//		{
+//			ccLog::Error("None of the selected entities have a visibility array. Operation aborted.");
+//		}
+//		else
+//		{
+//			ccLog::Warning(QString("%1 entity(ies) out of %2 don't have a visibility array. Operation might be partial.").arg(errorCount).arg(m_toSegment.size()));
+//		}
+//	}
+//
+//	// Write the collected points to the CSV file
+//	if (!csvFilePath.isEmpty())
+//	{
+//		QFile file(csvFilePath);
+//		if (file.open(QIODevice::WriteOnly))
+//		{
+//			QTextStream stream(&file);
+//			stream << "X,Y,Z\n"; // CSV header
+//			for (const CCVector3& point : pointsInside)
+//			{
+//				stream << QString::number(point.x) << ","
+//					<< QString::number(point.y) << ","
+//					<< QString::number(point.z) << "\n";
+//			}
+//			file.close();
+//		}
+//		else
+//		{
+//			ccLog::Error("Failed to open file for writing: " + csvFilePath);
+//		}
+//	}
+//}
+
+//void ccGraphicalSegmentationTool::segmentation(bool keepPointsInside, ScalarType classificationValue/*=CCCoreLib::NAN_VALUE*/, bool exportSelection/*=false*/, const QString& csvFilePath/*=""*/)
+//{
+//	if (!m_associatedWin)
+//	{
+//		assert(false);
+//		return;
+//	}
+//
+//	if (!m_segmentationPoly)
+//	{
+//		ccLog::Error("No polyline defined!");
+//		return;
+//	}
+//
+//	if (!m_segmentationPoly->isClosed())
+//	{
+//		ccLog::Error("Define and/or close the segmentation polygon first! (right click to close)");
+//		return;
+//	}
+//
+//	// Close the polyline if we are in RUNNING mode
+//	if ((m_state & POLYLINE) != 0 && (m_state & RUNNING) != 0)
+//	{
+//		QPoint mousePos = m_associatedWin->doMapFromGlobal(QCursor::pos());
+//		ccLog::Warning(QString("Polyline was not closed - we'll close it with the current mouse cursor position: (%1 ; %2)").arg(mousePos.x()).arg(mousePos.y()));
+//		addPointToPolylineExt(mousePos.x(), mousePos.y(), true);
+//		closePolyLine(0, 0);
+//	}
+//
+//	ccGLCameraParameters camera;
+//	m_associatedWin->getGLCameraParameters(camera);
+//	const double half_w = camera.viewport[2] / 2.0;
+//	const double half_h = camera.viewport[3] / 2.0;
+//
+//	// Check if the polyline is inside the frustum
+//	bool polyInsideViewport = true;
+//	{
+//		int vertexCount = static_cast<int>(m_segmentationPoly->size());
+//		for (int i = 0; i < vertexCount; ++i)
+//		{
+//			const CCVector3* P2D = m_segmentationPoly->getPoint(i);
+//
+//			if (P2D->x < -half_w || P2D->x > half_w
+//				|| P2D->y < -half_h || P2D->y > half_h)
+//			{
+//				polyInsideViewport = false;
+//				break;
+//			}
+//		}
+//	}
+//	ccLog::PrintDebug("Polyline is fully inside viewport: " + QString(polyInsideViewport ? "Yes" : "No"));
+//
+//	bool classificationMode = CCCoreLib::ScalarField::ValidValue(classificationValue);
+//
+//	// Create a new point cloud to store points inside the polygon
+//	ccPointCloud* newCloud = new ccPointCloud("Segmented Points");
+//
+//	int errorCount = 0;
+//	for (QSet<ccHObject*>::const_iterator p = m_toSegment.constBegin(); p != m_toSegment.constEnd(); ++p)
+//	{
+//		ccHObject* entity = (*p);
+//		ccGenericPointCloud* cloud = ccHObjectCaster::ToGenericPointCloud(*p);
+//		assert(cloud);
+//
+//		if (!cloud->isVisibilityTableInstantiated() && !cloud->resetVisibilityArray())
+//		{
+//			++errorCount;
+//			continue;
+//		}
+//		ccGenericPointCloud::VisibilityTableType& visibilityArray = cloud->getTheVisibilityArray();
+//		ccGenericPointCloud::VisibilityTableType outVisibilityArray;
+//		if (exportSelection) // Copy the current visibility array
+//		{
+//			outVisibilityArray = visibilityArray;
+//		}
+//
+//		assert(!visibilityArray.empty());
+//
+//		int cloudSize = static_cast<int>(cloud->size());
+//
+//		// Reserve space in the new point cloud to avoid reallocations
+//		newCloud->reserve(cloudSize);
+//
+//		// Check for classification value and handle accordingly
+//		CCCoreLib::ScalarField* classifSF = nullptr;
+//		if (classificationMode)
+//		{
+//			ccPointCloud* pc = ccHObjectCaster::ToPointCloud(*p);
+//			if (!pc)
+//			{
+//				ccLog::Warning("Can't apply classification to entity " + (*p)->getName());
+//				continue;
+//			}
+//
+//			int sfIdx = pc->getScalarFieldIndexByName("Classification");
+//			if (sfIdx < 0)
+//			{
+//				sfIdx = pc->addScalarField("Classification");
+//				if (sfIdx < 0)
+//				{
+//					ccLog::Error(tr("Not enough memory"));
+//					return;
+//				}
+//			}
+//			classifSF = pc->getScalarField(sfIdx);
+//			pc->showSF(true);
+//			pc->setCurrentDisplayedScalarField(sfIdx);
+//		}
+//
+//		// Project each point and check if it falls inside the segmentation polyline
+//#if defined(_OPENMP)
+//#pragma omp parallel for num_threads(omp_get_max_threads())
+//#endif
+//		for (int i = 0; i < cloudSize; ++i)
+//		{
+//			if (visibilityArray[i] == CCCoreLib::POINT_VISIBLE)
+//			{
+//				const CCVector3* P3D = cloud->getPoint(i);
+//
+//				CCVector3d Q2D;
+//				bool pointInFrustum = false;
+//				camera.project(*P3D, Q2D, &pointInFrustum);
+//
+//				bool pointInside = false;
+//				if (pointInFrustum || !polyInsideViewport)
+//				{
+//					CCVector2 P2D(static_cast<PointCoordinateType>(Q2D.x - half_w),
+//						static_cast<PointCoordinateType>(Q2D.y - half_h));
+//
+//					pointInside = CCCoreLib::ManualSegmentationTools::isPointInsidePoly(P2D, m_segmentationPoly);
+//				}
+//
+//				if (classifSF)
+//				{
+//					if (pointInside)
+//					{
+//						classifSF->setValue(i, classificationValue);
+//					}
+//				}
+//				else if (exportSelection)
+//				{
+//					assert(keepPointsInside == true);
+//					visibilityArray[i] = (pointInside ? CCCoreLib::POINT_VISIBLE : CCCoreLib::POINT_HIDDEN);
+//
+//					if (pointInside)
+//					{
+//						outVisibilityArray[i] = CCCoreLib::POINT_HIDDEN;
+//						newCloud->addPoint(*P3D); // Add the point to the new cloud
+//					}
+//				}
+//				else
+//				{
+//					visibilityArray[i] = (keepPointsInside != pointInside ? CCCoreLib::POINT_HIDDEN : CCCoreLib::POINT_VISIBLE);
+//					if (keepPointsInside && pointInside)
+//					{
+//						newCloud->addPoint(*P3D); // Add the point to the new cloud
+//					}
+//				}
+//			}
+//		}
+//
+//		if (classifSF)
+//		{
+//			classifSF->computeMinAndMax();
+//		}
+//
+//		if (exportSelection)
+//		{
+//			visibilityArray = outVisibilityArray;
+//		}
+//	}
+//
+//	if (errorCount != 0)
+//	{
+//		if (errorCount == m_toSegment.size())
+//		{
+//			ccLog::Error("None of the selected entities have a visibility array. Operation aborted.");
+//		}
+//		else
+//		{
+//			ccLog::Warning(QString("%1 entity(ies) out of %2 don't have a visibility array. Operation might be partial.").arg(errorCount).arg(m_toSegment.size()));
+//		}
+//	}
+//
+//	// Add the new cloud to a new 3D view
+//	if (newCloud->size() > 0)
+//	{
+//		newCloud->setName("Segmented Points");
+//		newCloud->showColors(true); // Enable color display if applicable
+//
+//		ccGLWindow* newWin = new ccGLWindow; // Create new 3D view using the main application interface
+//
+//		if (newWin)
+//		{
+//			newWin->addToOwnDB(newCloud, true); // Ensure the new cloud is added to the 3D view
+//			newWin->zoomGlobal();               // Fit the view to the new cloud
+//			newWin->redraw();                   // Redraw to ensure it displays correctly
+//			newWin->show();                     // Make sure the window is shown
+//		}
+//		else
+//		{
+//			ccLog::Error("Failed to create a new 3D view!");
+//			delete newCloud;
+//			newCloud = nullptr;
+//		}
+//	}
+//	else
+//	{
+//		delete newCloud;
+//		newCloud = nullptr;
+//		ccLog::Warning("No points inside the segmentation polygon!");
+//	}
+//}
+
+//3d view
+
+//void ccGraphicalSegmentationTool::segmentation(bool keepPointsInside, ScalarType classificationValue/*=CCCoreLib::NAN_VALUE*/, bool exportSelection/*=false*/, const QString& csvFilePath/*=""*/)
+//{
+//	if (!m_associatedWin)
+//	{
+//		assert(false);
+//		return;
+//	}
+//
+//	if (!m_segmentationPoly)
+//	{
+//		ccLog::Error("No polyline defined!");
+//		return;
+//	}
+//
+//	if (!m_segmentationPoly->isClosed())
+//	{
+//		ccLog::Error("Define and/or close the segmentation polygon first! (right click to close)");
+//		return;
+//	}
+//
+//	// Close the polyline if we are in RUNNING mode
+//	if ((m_state & POLYLINE) != 0 && (m_state & RUNNING) != 0)
+//	{
+//		QPoint mousePos = m_associatedWin->doMapFromGlobal(QCursor::pos());
+//		ccLog::Warning(QString("Polyline was not closed - we'll close it with the current mouse cursor position: (%1 ; %2)").arg(mousePos.x()).arg(mousePos.y()));
+//		addPointToPolylineExt(mousePos.x(), mousePos.y(), true);
+//		closePolyLine(0, 0);
+//	}
+//
+//	ccGLCameraParameters camera;
+//	m_associatedWin->getGLCameraParameters(camera);
+//	const double half_w = camera.viewport[2] / 2.0;
+//	const double half_h = camera.viewport[3] / 2.0;
+//
+//	// Check if the polyline is inside the frustum
+//	bool polyInsideViewport = true;
+//	{
+//		int vertexCount = static_cast<int>(m_segmentationPoly->size());
+//		for (int i = 0; i < vertexCount; ++i)
+//		{
+//			const CCVector3* P2D = m_segmentationPoly->getPoint(i);
+//
+//			if (P2D->x < -half_w || P2D->x > half_w
+//				|| P2D->y < -half_h || P2D->y > half_h)
+//			{
+//				polyInsideViewport = false;
+//				break;
+//			}
+//		}
+//	}
+//	ccLog::PrintDebug("Polyline is fully inside viewport: " + QString(polyInsideViewport ? "Yes" : "No"));
+//
+//	bool classificationMode = CCCoreLib::ScalarField::ValidValue(classificationValue);
+//
+//	// Create a new point cloud to store points inside the polygon
+//	ccPointCloud* newCloud = new ccPointCloud("Segmented Points");
+//
+//	int errorCount = 0;
+//	CCCoreLib::ScalarField* classifSF = nullptr;
+//	if (classificationMode)
+//	{
+//		classifSF = newCloud->getCurrentDisplayedScalarField();
+//		if (!classifSF)
+//		{
+//			int sfIdx = newCloud->addScalarField("Classification");
+//			if (sfIdx >= 0)
+//			{
+//				classifSF = newCloud->getScalarField(sfIdx);
+//			}
+//			else
+//			{
+//				ccLog::Error(tr("Not enough memory"));
+//				delete newCloud;
+//				return;
+//			}
+//		}
+//		newCloud->showSF(true);
+//		newCloud->setCurrentDisplayedScalarField(newCloud->getScalarFieldIndexByName("Classification"));
+//	}
+//
+//	for (QSet<ccHObject*>::const_iterator p = m_toSegment.constBegin(); p != m_toSegment.constEnd(); ++p)
+//	{
+//		ccHObject* entity = (*p);
+//		ccGenericPointCloud* cloud = ccHObjectCaster::ToGenericPointCloud(*p);
+//		assert(cloud);
+//
+//		if (!cloud->isVisibilityTableInstantiated() && !cloud->resetVisibilityArray())
+//		{
+//			++errorCount;
+//			continue;
+//		}
+//		ccGenericPointCloud::VisibilityTableType& visibilityArray = cloud->getTheVisibilityArray();
+//		ccGenericPointCloud::VisibilityTableType outVisibilityArray;
+//		if (exportSelection) // Copy the current visibility array
+//		{
+//			outVisibilityArray = visibilityArray;
+//		}
+//
+//		assert(!visibilityArray.empty());
+//
+//		// Create a new point cloud to store points inside the polygon
+//		ccPointCloud* newCloud = new ccPointCloud("Segmented Points");
+//
+//		int cloudSize = static_cast<int>(cloud->size());
+//
+//		// Reserve space in the new point cloud to avoid reallocations
+//		newCloud->reserve(cloudSize);
+//
+//		CCCoreLib::ScalarField* classifSF = nullptr; // Pointer for the scalar field in the original cloud
+//		if (classificationMode)
+//		{
+//			ccPointCloud* pc = ccHObjectCaster::ToPointCloud(*p);
+//			if (pc)
+//			{
+//				int sfIdx = pc->getScalarFieldIndexByName("Classification");
+//				if (sfIdx >= 0)
+//				{
+//					classifSF = pc->getScalarField(sfIdx);
+//				}
+//			}
+//		}
+//
+//		// Copy scalar field if classification mode is active
+//		CCCoreLib::ScalarField* newScalarField = nullptr;
+//		if (classifSF)
+//		{
+//			int newSFIdx = newCloud->addScalarField("Classification");
+//			if (newSFIdx >= 0)
+//			{
+//				newScalarField = newCloud->getScalarField(newSFIdx);
+//				if (newScalarField)
+//				{
+//					newScalarField->resize(newCloud->size(), classifSF->getValue(0)); // Initialize with default value
+//				}
+//			}
+//		}
+//
+//		// Iterate over points and copy scalar field values
+//		for (int i = 0; i < cloudSize; ++i)
+//		{
+//			if (visibilityArray[i] == CCCoreLib::POINT_VISIBLE)
+//			{
+//				const CCVector3* P3D = cloud->getPoint(i);
+//
+//				CCVector3d Q2D;
+//				bool pointInFrustum = false;
+//				camera.project(*P3D, Q2D, &pointInFrustum);
+//
+//				bool pointInside = false;
+//				if (pointInFrustum || !polyInsideViewport)
+//				{
+//					CCVector2 P2D(static_cast<PointCoordinateType>(Q2D.x - half_w),
+//						static_cast<PointCoordinateType>(Q2D.y - half_h));
+//
+//					pointInside = CCCoreLib::ManualSegmentationTools::isPointInsidePoly(P2D, m_segmentationPoly);
+//				}
+//
+//				if (keepPointsInside && pointInside)
+//				{
+//					newCloud->addPoint(*P3D); // Add the point to the new cloud
+//
+//					if (newScalarField && classifSF)
+//					{
+//						// Copy scalar field value
+//						newScalarField->setValue(newCloud->size() - 1, classifSF->getValue(i));
+//					}
+//				}
+//				else if (!keepPointsInside && !pointInside)
+//				{
+//					newCloud->addPoint(*P3D); // Add the point to the new cloud
+//
+//					if (newScalarField && classifSF)
+//					{
+//						// Copy scalar field value
+//						newScalarField->setValue(newCloud->size() - 1, classifSF->getValue(i));
+//					}
+//				}
+//			}
+//		}
+//
+//		if (newScalarField)
+//		{
+//			newScalarField->computeMinAndMax();
+//		}
+//
+//		// Add the new cloud to a new 3D view
+//		if (newCloud->size() > 0)
+//		{
+//			newCloud->setName("Segmented Points");
+//			newCloud->showColors(true); // Enable color display if applicable
+//
+//			// Ensure scalar field is displayed
+//			if (newScalarField)
+//			{
+//				newCloud->showSF(true);
+//				newCloud->setCurrentDisplayedScalarField(newCloud->getScalarFieldIndexByName("Classification"));
+//			}
+//
+//			ccGLWindow* newWin = new ccGLWindow; // Create new 3D view using the main application interface
+//
+//			if (newWin)
+//			{
+//				newWin->addToOwnDB(newCloud, true); // Ensure the new cloud is added to the 3D view
+//				newWin->zoomGlobal();               // Fit the view to the new cloud
+//				newWin->redraw();                   // Redraw to ensure it displays correctly
+//				newWin->show();                     // Make sure the window is shown
+//			}
+//			else
+//			{
+//				ccLog::Error("Failed to create a new 3D view!");
+//				delete newCloud;
+//				newCloud = nullptr;
+//			}
+//		}
+//		else
+//		{
+//			delete newCloud;
+//			newCloud = nullptr;
+//			ccLog::Warning("No points inside the segmentation polygon!");
+//		}
+//
+//
+//		//else
+//		{
+//			//// Handle non-classification mode here
+//			//for (int i = 0; i < cloudSize; ++i)
+//			//{
+//			//	if (visibilityArray[i] == CCCoreLib::POINT_VISIBLE)
+//			//	{
+//			//		const CCVector3* P3D = cloud->getPoint(i);
+//
+//			//		CCVector3d Q2D;
+//			//		bool pointInFrustum = false;
+//			//		camera.project(*P3D, Q2D, &pointInFrustum);
+//
+//			//		bool pointInside = false;
+//			//		if (pointInFrustum || !polyInsideViewport)
+//			//		{
+//			//			CCVector2 P2D(static_cast<PointCoordinateType>(Q2D.x - half_w),
+//			//				static_cast<PointCoordinateType>(Q2D.y - half_h));
+//
+//			//			pointInside = CCCoreLib::ManualSegmentationTools::isPointInsidePoly(P2D, m_segmentationPoly);
+//			//		}
+//
+//			//		if (keepPointsInside)
+//			//		{
+//			//			// If points inside the polygon should be kept
+//			//			if (pointInside)
+//			//			{
+//			//				newCloud->addPoint(*P3D); // Add the point to the new cloud
+//			//			}
+//			//			visibilityArray[i] = (pointInside ? CCCoreLib::POINT_VISIBLE : CCCoreLib::POINT_HIDDEN);
+//			//		}
+//			//		else
+//			//		{
+//			//			// If points outside the polygon should be kept
+//			//			if (!pointInside)
+//			//			{
+//			//				newCloud->addPoint(*P3D); // Add the point to the new cloud
+//			//			}
+//			//			visibilityArray[i] = (keepPointsInside != pointInside ? CCCoreLib::POINT_HIDDEN : CCCoreLib::POINT_VISIBLE);
+//			//		}
+//			//	}
+//			//}
+//
+//			//// Update visibility array for export if required
+//			//if (exportSelection)
+//			//{
+//			//	visibilityArray = outVisibilityArray;
+//			//}
+//		}
+//	}
+//
+//	if (errorCount != 0)
+//	{
+//		if (errorCount == m_toSegment.size())
+//		{
+//			ccLog::Error("None of the selected entities have a visibility array. Operation aborted.");
+//		}
+//		else
+//		{
+//			ccLog::Warning(QString("%1 entity(ies) out of %2 don't have a visibility array. Operation might be partial.").arg(errorCount).arg(m_toSegment.size()));
+//		}
+//	}
+//
+//	// Add the new cloud to a new 3D view
+//	if (newCloud->size() > 0)
+//	{
+//		newCloud->setName("Segmented Points");
+//		newCloud->showColors(true); // Enable color display if applicable
+//
+//		ccGLWindow* newWin = new ccGLWindow; // Create new 3D view using the main application interface
+//
+//		if (newWin)
+//		{
+//			newWin->addToOwnDB(newCloud, true); // Ensure the new cloud is added to the 3D view
+//			newWin->zoomGlobal();               // Fit the view to the new cloud
+//			newWin->redraw();                   // Redraw to ensure it displays correctly
+//			newWin->show();                     // Make sure the window is shown
+//		}
+//		else
+//		{
+//			ccLog::Error("Failed to create a new 3D view!");
+//			delete newCloud;
+//			newCloud = nullptr;
+//		}
+//	}
+//	else
+//	{
+//		delete newCloud;
+//		newCloud = nullptr;
+//		ccLog::Warning("No points inside the segmentation polygon!");
+//	}
+//}
+//
+
+ccGLMatrixd ccGraphicalSegmentationTool::getMatrix()
+{
+	const double phi = CCCoreLib::DegreesToRadians(ZInRadians);
+	const double psi = CCCoreLib::DegreesToRadians(XInRadians);
+	const double theta = CCCoreLib::DegreesToRadians(heading);
+	ccLog::Print(QString("%1: %2: %3").arg(psi).arg(theta).arg(phi));
+
+	ccGLMatrixd mat;
+	CCVector3d T(0, 0, 0);
+	mat.initFromParameters(phi, theta, psi, T);
+
+	return mat;
+}
+
 void ccGraphicalSegmentationTool::run()
 {
 	m_state |= RUNNING;
@@ -1134,8 +2310,8 @@ void ccGraphicalSegmentationTool::pauseSegmentationMode(bool state)
 		m_state = PAUSED;
 		if (m_polyVertices->size() != 0)
 		{
-			m_segmentationPoly->clear();
-			m_polyVertices->clear();
+			/*m_segmentationPoly->clear();
+			m_polyVertices->clear();*/
 			allowPolylineExport(false);
 		}
 
@@ -1207,21 +2383,24 @@ void ccGraphicalSegmentationTool::doSetPolylineSelection()
 
 void ccGraphicalSegmentationTool::doSetRectangularSelection()
 {
+	ccLog::Print("export doSetRectangularSelection las");
 	if (m_rectangularSelection)
 		return;
 
 	selectionModelButton->setDefaultAction(actionSetRectangularSelection);
 
-	m_rectangularSelection=true;
+	m_rectangularSelection = true;
 	if (m_state != PAUSED)
 	{
 		pauseSegmentationMode(true);
 		pauseSegmentationMode(false);
 	}
+	ccLog::Print("*************************************");
 
 	m_associatedWin->displayNewMessage(QString(), ccGLWindowInterface::UPPER_CENTER_MESSAGE); //clear the area
-	m_associatedWin->displayNewMessage("Segmentation [ON] (rectangular selection)", ccGLWindowInterface::UPPER_CENTER_MESSAGE, false, 3600, ccGLWindowInterface::MANUAL_SEGMENTATION_MESSAGE);
-	m_associatedWin->displayNewMessage("Right click: set opposite corners", ccGLWindowInterface::UPPER_CENTER_MESSAGE, true, 3600, ccGLWindowInterface::MANUAL_SEGMENTATION_MESSAGE);
+	//m_associatedWin->displayNewMessage("Segmentation [ON] (rectangular selection)", ccGLWindowInterface::UPPER_CENTER_MESSAGE, false, 3600, ccGLWindowInterface::MANUAL_SEGMENTATION_MESSAGE);
+	//m_associatedWin->displayNewMessage("Right click: set opposite corners", ccGLWindowInterface::UPPER_CENTER_MESSAGE, true, 3600, ccGLWindowInterface::MANUAL_SEGMENTATION_MESSAGE);
+
 }
 
 void ccGraphicalSegmentationTool::doActionUseExistingPolyline()
@@ -1232,10 +2411,10 @@ void ccGraphicalSegmentationTool::doActionUseExistingPolyline()
 		return;
 	}
 
-	MainWindow *mainWindow = MainWindow::TheInstance();
+	MainWindow* mainWindow = MainWindow::TheInstance();
 	if (mainWindow)
 	{
-		ccHObject *root = mainWindow->dbRootObject();
+		ccHObject* root = mainWindow->dbRootObject();
 		ccHObject::Container polylines;
 		if (root)
 		{
@@ -1256,18 +2435,18 @@ void ccGraphicalSegmentationTool::doActionUseExistingPolyline()
 			if (poly->filterChildren(viewports, false, CC_TYPES::VIEWPORT_2D_OBJECT, true) == 1)
 			{
 				//shall we apply this viewport?
-				if (QMessageBox::question(	m_associatedWin->asWidget(),
-											"Associated viewport",
-											"The selected polyline has an associated viewport: do you want to apply it?",
-											QMessageBox::Yes,
-											QMessageBox::No) == QMessageBox::Yes)
+				if (QMessageBox::question(m_associatedWin->asWidget(),
+					"Associated viewport",
+					"The selected polyline has an associated viewport: do you want to apply it?",
+					QMessageBox::Yes,
+					QMessageBox::No) == QMessageBox::Yes)
 				{
-					m_associatedWin->setViewportParameters(static_cast<cc2DViewportObject *>(viewports.front())->getParameters());
+					m_associatedWin->setViewportParameters(static_cast<cc2DViewportObject*>(viewports.front())->getParameters());
 					m_associatedWin->redraw(false);
 				}
 			}
 
-			CCCoreLib::GenericIndexedCloudPersist *vertices = poly->getAssociatedCloud();
+			CCCoreLib::GenericIndexedCloudPersist* vertices = poly->getAssociatedCloud();
 			bool mode3D = !poly->is2DMode();
 
 			//viewing parameters (for conversion from 3D to 2D)
@@ -1283,8 +2462,8 @@ void ccGraphicalSegmentationTool::doActionUseExistingPolyline()
 			allowPolylineExport(false);
 
 			//duplicate polyline 'a minima' (only points and indexes + closed state)
-			if (	m_polyVertices->reserve(vertices->size() + (poly->isClosed() ? 0 : 1))
-				&&	m_segmentationPoly->reserve(poly->size() + (poly->isClosed() ? 0 : 1)))
+			if (m_polyVertices->reserve(vertices->size() + (poly->isClosed() ? 0 : 1))
+				&& m_segmentationPoly->reserve(poly->size() + (poly->isClosed() ? 0 : 1)))
 			{
 				for (unsigned i = 0; i < vertices->size(); ++i)
 				{
@@ -1343,7 +2522,7 @@ void ccGraphicalSegmentationTool::doActionUseExistingPolyline()
 static unsigned s_polylineExportCount = 0;
 void ccGraphicalSegmentationTool::doExportSegmentationPolyline()
 {
-	MainWindow *mainWindow = MainWindow::TheInstance();
+	MainWindow* mainWindow = MainWindow::TheInstance();
 	if (mainWindow && m_segmentationPoly)
 	{
 		bool mode2D = false;
@@ -1351,10 +2530,10 @@ void ccGraphicalSegmentationTool::doExportSegmentationPolyline()
 		QMessageBox messageBox(nullptr);
 		messageBox.setWindowTitle("Choose export type");
 		messageBox.setText("Export polyline in:\n - 2D (with coordinates relative to the screen)\n - 3D (with coordinates relative to the segmented entities)");
-		QPushButton *button2D = new QPushButton("2D");
-		QPushButton *button3D = new QPushButton("3D");
-		messageBox.addButton(button2D,QMessageBox::AcceptRole);
-		messageBox.addButton(button3D,QMessageBox::AcceptRole);
+		QPushButton* button2D = new QPushButton("2D");
+		QPushButton* button3D = new QPushButton("3D");
+		messageBox.addButton(button2D, QMessageBox::AcceptRole);
+		messageBox.addButton(button3D, QMessageBox::AcceptRole);
 		messageBox.addButton(QMessageBox::Cancel);
 		messageBox.setDefaultButton(button3D);
 		messageBox.exec();
@@ -1366,7 +2545,7 @@ void ccGraphicalSegmentationTool::doExportSegmentationPolyline()
 		mode2D = (messageBox.clickedButton() == button2D);
 #endif
 
-		ccPolyline *poly = new ccPolyline(*m_segmentationPoly);
+		ccPolyline* poly = new ccPolyline(*m_segmentationPoly);
 
 		//if the polyline is 2D and we export the polyline in 3D, we must project its vertices
 		if (!mode2D)
@@ -1378,17 +2557,18 @@ void ccGraphicalSegmentationTool::doExportSegmentationPolyline()
 			const double half_h = camera.viewport[3] / 2.0;
 
 			//project the 2D polyline in 3D
-			CCCoreLib::GenericIndexedCloudPersist *vertices = poly->getAssociatedCloud();
-			ccPointCloud *verticesPC = dynamic_cast<ccPointCloud *>(vertices);
+			CCCoreLib::GenericIndexedCloudPersist* vertices = poly->getAssociatedCloud();
+			ccPointCloud* verticesPC = dynamic_cast<ccPointCloud*>(vertices);
 			if (verticesPC)
 			{
 				for (unsigned i = 0; i < vertices->size(); ++i)
 				{
-					CCVector3 *Pscreen = const_cast<CCVector3 *>(verticesPC->getPoint(i));
+					CCVector3* Pscreen = const_cast<CCVector3*>(verticesPC->getPoint(i));
 					CCVector3d Pd(half_w + Pscreen->x, half_h + Pscreen->y, 0/*Pscreen->z*/);
 					CCVector3d Q3D;
 					camera.unproject(Pd, Q3D);
 					*Pscreen = Q3D.toPC();
+					ccLog::Print("entered into unproject function in segmentation");
 				}
 				verticesPC->invalidateBoundingBox();
 			}
@@ -1404,9 +2584,9 @@ void ccGraphicalSegmentationTool::doExportSegmentationPolyline()
 			CCVector3d globalShift(0, 0, 0);
 			double globalScale = 1.0;
 			{
-				for (QSet<ccHObject *>::const_iterator it = m_toSegment.constBegin(); it != m_toSegment.constEnd(); ++it)
+				for (QSet<ccHObject*>::const_iterator it = m_toSegment.constBegin(); it != m_toSegment.constEnd(); ++it)
 				{
-					ccShiftedObject *shifted = ccHObjectCaster::ToShifted(*it);
+					ccShiftedObject* shifted = ccHObjectCaster::ToShifted(*it);
 					bool isShifted = (shifted && shifted->isShifted());
 					if (isShifted)
 					{
@@ -1437,7 +2617,7 @@ void ccGraphicalSegmentationTool::doExportSegmentationPolyline()
 		poly->setColor(ccColor::yellow); //we use a different color so as to differentiate them from the active polyline!
 
 		//save associated viewport
-		cc2DViewportObject *viewportObject = new cc2DViewportObject(polyName + QString(" viewport"));
+		cc2DViewportObject* viewportObject = new cc2DViewportObject(polyName + QString(" viewport"));
 		viewportObject->setParameters(m_associatedWin->getViewportParameters());
 		viewportObject->setDisplay(m_associatedWin);
 		poly->addChild(viewportObject);
@@ -1473,10 +2653,10 @@ void ccGraphicalSegmentationTool::cancel()
 	stop(false);
 }
 
-static void RemoveUnusedLabelsAndUpdateTheOthers(	std::set<cc2DLabel*>& watchedLabels,
-													ccHObject* entity,
-													const std::vector<int>& newIndexesOfRemainingPointsOrTriangles,
-													ccMainAppInterface* app )
+static void RemoveUnusedLabelsAndUpdateTheOthers(std::set<cc2DLabel*>& watchedLabels,
+	ccHObject* entity,
+	const std::vector<int>& newIndexesOfRemainingPointsOrTriangles,
+	ccMainAppInterface* app)
 {
 	if (!app)
 	{
@@ -1664,9 +2844,9 @@ bool ccGraphicalSegmentationTool::applySegmentation(ccMainAppInterface* app, ccH
 				ccGenericPointCloud* cloud = ccHObjectCaster::ToGenericPointCloud(entity);
 
 				std::vector<int> newIndexesOfRemainingPoints;
-				ccGenericPointCloud* segmentedCloud = cloud->createNewCloudFromVisibilitySelection(	removeSelectedElementsFromEntity,
-																									nullptr,
-																									deleteOriginalEntity ? nullptr : &newIndexesOfRemainingPoints);
+				ccGenericPointCloud* segmentedCloud = cloud->createNewCloudFromVisibilitySelection(removeSelectedElementsFromEntity,
+					nullptr,
+					deleteOriginalEntity ? nullptr : &newIndexesOfRemainingPoints);
 				if (segmentedCloud)
 				{
 					if (segmentedCloud->size() == 0)
@@ -1701,9 +2881,9 @@ bool ccGraphicalSegmentationTool::applySegmentation(ccMainAppInterface* app, ccH
 				ccMesh* mesh = ccHObjectCaster::ToMesh(entity);
 
 				std::vector<int> newIndexesOfRemainingTriangles;
-				ccMesh* segmentatedMesh = mesh->createNewMeshFromSelection(	removeSelectedElementsFromEntity,
-																			deleteOriginalEntity ? nullptr : &newIndexesOfRemainingTriangles,
-																			true );
+				ccMesh* segmentatedMesh = mesh->createNewMeshFromSelection(removeSelectedElementsFromEntity,
+					deleteOriginalEntity ? nullptr : &newIndexesOfRemainingTriangles,
+					true);
 
 				if (segmentatedMesh)
 				{
@@ -1822,7 +3002,7 @@ bool ccGraphicalSegmentationTool::applySegmentation(ccMainAppInterface* app, ccH
 
 				newEntities.push_back(segmentationResult);
 			}
-			
+
 			if (!deleteOriginalEntity)
 			{
 				app->putObjectBackIntoDBTree(entity, objContext);
@@ -1909,4 +3089,3 @@ bool ccGraphicalSegmentationTool::applySegmentation(ccMainAppInterface* app, ccH
 
 	return true;
 }
-

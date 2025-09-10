@@ -273,6 +273,8 @@ void ccApplicationBase::setupPaths()
 
 bool ccApplicationBase::setAppStyle(QString styleKey)
 {
+	ccLog::Print("Available QStyle keys: " + QStyleFactory::keys().join(", "));
+
 	const auto loadStyleSheet = [this](const QString& resourcePath)
 	{
 		QFile f(resourcePath);
@@ -311,12 +313,23 @@ bool ccApplicationBase::setAppStyle(QString styleKey)
 		if (!style)
 		{
 			ccLog::Warning("Invalid style key or style couldn't be created: " + styleKey);
+			style = QStyleFactory::create("windowsvista");
 			return false;
 		}
 
+		QCoreApplication::addLibraryPath("C:/Qt/Tools/QtCreator/bin/plugins/styles");
+
+		QStyle* style1 = QStyleFactory::create("windowsvista");
+		if (!style)
+		{
+			ccLog::Warning("Failed to apply windowsvista style. Falling back to Fusion.");
+			style1 = QStyleFactory::create("Fusion");
+		}
+		qApp->setStyle(style1);
+
 		setStyleSheet({});
 		ccLog::Print("Applying application style: " + styleKey);
-		setStyle(style);
+		setStyle(style1);
 	}
 
 	// remember the style in persistent settings

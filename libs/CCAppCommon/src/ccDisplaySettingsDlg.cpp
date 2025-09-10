@@ -104,6 +104,32 @@ ccDisplaySettingsDlg::ccDisplaySettingsDlg(QWidget* parent)
 		const QString defaultStyleName = settings.value("style").toString();
 		settings.endGroup();
 
+		QStringList availableStyles = QStyleFactory::keys();
+		bool defaultStyleAvailable = availableStyles.contains(defaultStyleName, Qt::CaseInsensitive);
+
+		// Also allow QDarkStyleSheet::Light and Dark which aren't in QStyleFactory
+		defaultStyleAvailable |= (defaultStyleName == "QDarkStyleSheet::Dark" || defaultStyleName == "QDarkStyleSheet::Light");
+
+		if (!defaultStyleAvailable)
+		{
+			ccLog::Warning("Saved style '" + defaultStyleName + "' is not available. Falling back to Fusion.");
+			m_ui->appStyleComboBox->setCurrentText("Fusion");
+		}
+		else
+		{
+			// Find and select it in the combo box
+			for (int i = 0; i < m_ui->appStyleComboBox->count(); ++i)
+			{
+				if (m_ui->appStyleComboBox->itemText(i).compare(defaultStyleName, Qt::CaseInsensitive) == 0)
+				{
+					m_defaultAppStyleIndex = i;
+					break;
+				}
+			}
+			m_ui->appStyleComboBox->setCurrentIndex(m_defaultAppStyleIndex);
+		}
+
+
 		// fill the combo-box
 		QStringList appStyles = QStyleFactory::keys();
 		for (const auto & style : appStyles)

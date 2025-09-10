@@ -1,4 +1,4 @@
-//##########################################################################
+﻿//##########################################################################doopen_workspace
 //#                                                                        #
 //#                              CLOUDCOMPARE                              #
 //#                                                                        #
@@ -67,6 +67,9 @@
 #include "ccEntityAction.h"
 #include "ccHistogramWindow.h"
 #include "ccInnerRect2DFinder.h"
+#include "ui_Loading_Window.h"
+#include <QMessageBox>
+
 
 //common
 #include <ccPickingHub.h>
@@ -155,10 +158,28 @@
 #include <ui_distanceMapDlg.h>
 #include <ui_globalShiftSettingsDlg.h>
 #include <ui_mainWindow.h>
+#include "ui_Asset_Count.h"
+#include "ui_CSVLoad.h"
+
 
 //System
 #include <iostream>
 #include <random>
+#include <ccGLWindow.h>
+
+#include <QDir>
+#include <QFileDialog>
+#include <QMessageBox>
+#include <fstream>
+#include <sstream>
+#include <vector>
+#include <string>
+#include <ui_Layer_Properties.h>
+#include <ccCylinder.h>
+#include <ccCone.h>
+#include <regex>
+
+
 
 //global static pointer (as there should only be one instance of MainWindow!)
 static MainWindow* s_instance  = nullptr;
@@ -589,6 +610,7 @@ void MainWindow::connectActions()
 	//"Edit > Polyline" menu
 	connect(m_UI->actionSamplePointsOnPolyline,		&QAction::triggered, this, &MainWindow::doActionSamplePointsOnPolyline);
 	connect(m_UI->actionSmoothPolyline,				&QAction::triggered, this, &MainWindow::doActionSmoohPolyline);
+	connect(m_UI->actionUnSelectEntities,			&QAction::triggered, this, &MainWindow::doactivate_UnSelectEntity);
 	
 	//"Edit > Plane" menu
 	connect(m_UI->actionCreatePlane,				&QAction::triggered, this, &MainWindow::doActionCreatePlane);
@@ -619,7 +641,8 @@ void MainWindow::connectActions()
 	connect(m_UI->actionGaussianFilter,				&QAction::triggered, this, &MainWindow::doActionSFGaussianFilter);
 	connect(m_UI->actionBilateralFilter,			&QAction::triggered, this, &MainWindow::doActionSFBilateralFilter);
 	connect(m_UI->actionFilterByValue,				&QAction::triggered, this, &MainWindow::doActionFilterByValue);
-	connect(m_UI->actionAddConstantSF,				&QAction::triggered, this, &MainWindow::doActionAddConstantSF);
+	/*connect(m_UI->actionAddConstantSF,				&QAction::triggered, this, &MainWindow::doActionAddConstantSF);*/
+	connect(m_UI->actionAddConstantSF, &QAction::triggered, this, &MainWindow::doOpen_workspace);
     connect(m_UI->actionAddClassificationSF,        &QAction::triggered, this, &MainWindow::doActionAddClassificationSF);
 	connect(m_UI->actionScalarFieldArithmetic,		&QAction::triggered, this, &MainWindow::doActionScalarFieldArithmetic);
 	connect(m_UI->actionScalarFieldFromColor,		&QAction::triggered, this, &MainWindow::doActionScalarFieldFromColor);
@@ -654,6 +677,9 @@ void MainWindow::connectActions()
 	connect(m_UI->actionEditGlobalShiftAndScale,	&QAction::triggered, this, &MainWindow::doActionEditGlobalShiftAndScale);
 	connect(m_UI->actionSubsample,					&QAction::triggered, this, &MainWindow::doActionSubsample);
 	connect(m_UI->actionDelete,						&QAction::triggered,	m_ccRoot,	&ccDBRoot::deleteSelectedEntities);
+	connect(m_UI->actionClassification_new, &QAction::triggered, this, &MainWindow::doactivate_classification);
+	connect(m_UI->actionAssetCount, &QAction::triggered, this, &MainWindow::AssetCount_disply);
+	connect(m_UI->actionCSV, &QAction::triggered, this, &MainWindow::AssetCsv_display);
 
 	//"Tools > Clean" menu
 	connect(m_UI->actionSORFilter,					&QAction::triggered, this, &MainWindow::doActionSORFilter);
@@ -704,8 +730,11 @@ void MainWindow::connectActions()
 	connect(m_UI->actionRemoveDuplicatePoints,		&QAction::triggered, this, &MainWindow::doRemoveDuplicatePoints);
 	//"Tools"
 	connect(m_UI->actionLevel,						&QAction::triggered, this, &MainWindow::doLevel);
-	connect(m_UI->actionPointListPicking,			&QAction::triggered, this, &MainWindow::activatePointListPickingMode);
+	/*connect(m_UI->actionPointListPicking,			&QAction::triggered, this, &MainWindow::activatePointListPickingMode);*/
+	connect(m_UI->actionPointListPicking, &QAction::triggered, this, &MainWindow::active_window);
 	connect(m_UI->actionPointPicking,				&QAction::triggered, this, &MainWindow::activatePointPickingMode);
+
+	connect(m_UI->actionLayerPicking, &QAction::triggered, this, &MainWindow::activateLayerPropertyMode);
 
 	//"Tools > Sand box (research)" menu
 	connect(m_UI->actionComputeKdTree,				&QAction::triggered, this, &MainWindow::doActionComputeKdTree);
@@ -6142,6 +6171,12 @@ void MainWindow::zoomOut()
 	}
 }
 
+void MainWindow::doactivate_UnSelectEntity()
+{
+	m_ccRoot->unselectAllEntities();
+	ccLog::Print("Unselected all entities");
+}
+
 ccGLWindowInterface* MainWindow::new3DViewInternal( bool allowEntitySelection, bool warnAboutLockedRotationAxis/*=false*/)
 {
 	assert(m_ccRoot && m_mdiArea);
@@ -6461,6 +6496,71 @@ void MainWindow::unregisterOverlayDialog(ccOverlayDialog* dialog)
 
 bool MainWindow::eventFilter(QObject *obj, QEvent *event)
 {
+	// Handle keyboard events first
+	if (event->type() == QEvent::KeyPress)
+	{
+		QKeyEvent* keyEvent = static_cast<QKeyEvent*>(event);
+		int key = keyEvent->key();
+
+		if (key == Qt::Key_Shift && !keyEvent->isAutoRepeat())
+		{
+			ccLog::Print("[MainWindow] Key_Shift key pressed - hiding all .las point clouds");
+
+			ccDBRoot* dbRoot = MainWindow::TheInstance()->db();
+			if (!dbRoot)
+			{
+				ccLog::Error("DBRoot is null!");
+				return false;
+			}
+
+			ccHObject* dbRootObj = dbRoot->getRootEntity();
+			if (!dbRootObj)
+			{
+				ccLog::Error("DB Root object is null!");
+				return false;
+			}
+			bool lasFound = false;
+			const int topLevelCount = dbRootObj->getChildrenNumber();
+			for (int i = 0; i < topLevelCount; ++i)
+			{
+				ccHObject* entity = dbRootObj->getChild(i);
+				if (!entity)
+					continue;
+
+				ccHObject::Container all;
+				collectDescendants(entity, all);
+				all.push_back(entity);
+
+				for (ccHObject* obj : all)
+				{
+					if (obj && obj->isA(CC_TYPES::POINT_CLOUD))
+					{
+						QString name = obj->getName();
+						if (name.endsWith(".las", Qt::CaseInsensitive))
+						{
+							lasFound = true;
+							obj->setVisible(false);
+							ccLog::Print(QString("Disabled: %1").arg(name));
+							//m_ccRoot->selectEntity(obj, true);
+						}
+
+					}
+
+				}
+			}
+			if (!lasFound)
+			{
+				QMessageBox::information(
+					MainWindow::TheInstance(),
+					"No LAS Files",
+					"No .las point clouds are present in the DB tree."
+				);
+			}
+
+			redrawAll(); // redraw all views
+			return true; // handled
+		}
+	}
 	switch (event->type())
 	{
 	case QEvent::Resize:
@@ -6597,7 +6697,7 @@ void MainWindow::freezeUI(bool state)
 		toolbar->setDisabled(state);
 	}
 
-	m_UI->DockableDBTree->setDisabled(state);
+	//m_UI->DockableDBTree->setDisabled(state);
 	m_UI->menubar->setDisabled(state);
 
 	if (state)
@@ -6836,6 +6936,7 @@ void MainWindow::deactivateSectionExtractionMode(bool state)
 
 void MainWindow::activateSegmentationMode()
 {
+	ccLog::Print("Entered into main window activateSegmentationMode1111111111111111111111");
 	ccGLWindowInterface* win = getActiveGLWindow();
 	if (!win)
 		return;
@@ -6848,7 +6949,7 @@ void MainWindow::activateSegmentationMode()
 		m_gsTool = new ccGraphicalSegmentationTool(this);
 		connect(m_gsTool, &ccOverlayDialog::processFinished, this, &MainWindow::deactivateSegmentationMode);
 
-		registerOverlayDialog(m_gsTool, Qt::TopRightCorner);
+		registerOverlayDialog(m_gsTool, Qt::BottomRightCorner);
 	}
 
 	m_gsTool->linkWith(win);
@@ -6868,7 +6969,7 @@ void MainWindow::activateSegmentationMode()
 	m_UI->toolBarView->setDisabled(false);
 
 	//we disable all other windows
-	disableAllBut(win);
+	/*disableAllBut(win);*/
 
 	if (!m_gsTool->start())
 		deactivateSegmentationMode(false);
@@ -6925,14 +7026,214 @@ void MainWindow::activateTracePolylineMode()
 		return;
 	}
 
+	bool signal = false;
+	QStringList Stored_polyline_to_merge;
+	QString MatchedColor;
+	ccDBRoot* dbRoot = MainWindow::TheInstance()->db();
+	if (dbRoot)
+	{
+		//MatchKey = dbRoot->Qkey;
+		MatchedColor = dbRoot->colorName;
+		Stored_polyline_to_merge = dbRoot->Stored_polyline;
+		ccLog::Print(QString("Size of Stored_polyline_to_merge %1").arg(Stored_polyline_to_merge.size()));
+
+		for (int i = 0; i < Stored_polyline_to_merge.size(); ++i)
+		{
+			ccLog::Print(QString("Stored_polyline_to_merge in mainwindow %1").arg(Stored_polyline_to_merge[i]));
+		}
+
+		QString exePath = QCoreApplication::applicationDirPath();
+		QString mergeFilePath = exePath + QDir::separator() + "merge.txt";
+		QString mergeFilePath1 = exePath + QDir::separator() + "Signal.txt";
+
+		// Check size and remove merge.txt if conditions are met
+		if (Stored_polyline_to_merge.size() <= 1)
+		{
+			QFile mergeFile(mergeFilePath);
+			if (mergeFile.exists())
+			{
+				if (mergeFile.remove())
+				{
+					ccLog::Print("merge.txt found and deleted successfully.");
+				}
+				else
+				{
+					ccLog::Warning("Failed to delete merge.txt.");
+				}
+			}
+
+		}
+
+		QFile mergeFile1(mergeFilePath1);
+		if (mergeFile1.exists())
+		{
+			signal = true;
+		}
+		else
+		{
+			ccLog::Print("Signal text does not exist so the list is updated");
+			// Create an empty merge.txt file
+			QFile mergeFile(mergeFilePath1);
+			if (mergeFile.open(QIODevice::WriteOnly | QIODevice::Text))
+			{
+				mergeFile.close(); // Close immediately after creating the file
+				ccLog::Print(QString("Signal.txt created with respect to main window at: %1").arg(mergeFilePath1));
+			}
+			else
+			{
+				ccLog::Print("Failed to create Signal.txt");
+			}
+		}
+	}
+	else
+	{
+		ccLog::Print("MainWindow pointer is null!");
+	}
+
 	if (!m_tplTool)
 	{
 		m_tplTool = new ccTracePolylineTool(m_pickingHub, this);
+		//m_tplTool->setWindowFlags(Qt::Dialog | Qt::WindowTitleHint | Qt::WindowSystemMenuHint | Qt::CustomizeWindowHint);
 		connect(m_tplTool, &ccOverlayDialog::processFinished, this, &MainWindow::deactivateTracePolylineMode);
 		registerOverlayDialog(m_tplTool, Qt::TopRightCorner);
+
 	}
 
 	m_tplTool->linkWith(win);
+
+
+	/*QString selectedPath = Data_Path + "/CC_Lines";*/
+	m_tplTool->selected_Path = Data_Path + "/CC_Lines";
+	m_tplTool->selected_Path_Polygon = Data_Path + "/CC_Polygon";
+
+	ccLog::Print(QString("Selected Path from the mainwindow @@ %1").arg(m_tplTool->selected_Path));
+
+	/*if (!signal)
+	{
+		if (!main_m_CU_Curb_list.empty())
+		{
+			m_tplTool->m_CU_Curb_list = main_m_CU_Curb_list;
+		}
+		if (!main_m_GD_Guardrails_list.empty())
+		{
+			m_tplTool->m_GD_Guardrails_list = main_m_GD_Guardrails_list;
+		}
+		if (!main_m_GT_Gutter_list.empty())
+		{
+			m_tplTool->m_GT_Gutter_list = main_m_GT_Gutter_list;
+		}
+		if (!main_m_HR_Horizontal_reflector_list.empty())
+		{
+			m_tplTool->m_HR_Horizontal_reflector_list = main_m_HR_Horizontal_reflector_list;
+		}
+		if (!main_m_Beak_lines_list.empty())
+		{
+			m_tplTool->m_Beak_lines_list = main_m_Beak_lines_list;
+		}
+		if (!main_m_ME_Mesh_list.empty())
+		{
+			m_tplTool->m_ME_Mesh_list = main_m_ME_Mesh_list;
+		}
+		if (!main_m_NB_Noise_barrier_list.empty())
+		{
+			m_tplTool->m_NB_Noise_barrier_list = main_m_NB_Noise_barrier_list;
+		}
+		if (!main_m_PT_Parapet_list.empty())
+		{
+			m_tplTool->m_PT_Parapet_list = main_m_PT_Parapet_list;
+		}
+		if (!main_m_RL_Railing_list.empty())
+		{
+			m_tplTool->m_RL_Railing_list = main_m_RL_Railing_list;
+		}
+		if (!main_m_RM_Road_Marking_Lines_list.empty())
+		{
+			m_tplTool->m_RM_Road_Marking_Lines_list = main_m_RM_Road_Marking_Lines_list;
+		}
+		if (!main_m_WA_Wall_list.empty())
+		{
+			m_tplTool->m_WA_Wall_list = main_m_WA_Wall_list;
+		}
+		if (!main_m_referenceline_list.empty())
+		{
+			m_tplTool->m_referenceline_list = main_m_referenceline_list;
+		}
+		if (!main_m_BS_Bus_stop_area_list.empty())
+		{
+			m_tplTool->m_BS_Bus_stop_area_list = main_m_BS_Bus_stop_area_list;
+
+		}
+		if (!main_m_CR_Crossing_list.empty())
+		{
+			m_tplTool->m_CR_Crossing_list = main_m_CR_Crossing_list;
+
+		}
+		if (!main_m_DI_Ditch_1_list.empty())
+		{
+			m_tplTool->m_DI_Ditch_1_list = main_m_DI_Ditch_1_list;
+
+		}
+		if (!main_m_DL_Duplications_roads_list.empty())
+		{
+			m_tplTool->m_DL_Duplications_roads_list = main_m_DL_Duplications_roads_list;
+
+		}
+		if (!main_m_FM_Firm_list.empty())
+		{
+			m_tplTool->m_FM_Firm_list = main_m_FM_Firm_list;
+
+		}
+		if (!main_m_ID_Island_list.empty())
+		{
+			m_tplTool->m_ID_Island_list = main_m_ID_Island_list;
+
+		}
+		if (!main_m_PC_Pedestrian_crossing_list.empty())
+		{
+			m_tplTool->m_PC_Pedestrian_crossing_list = main_m_PC_Pedestrian_crossing_list;
+
+		}
+		if (!main_m_PV_Sidewalk_list.empty())
+		{
+			m_tplTool->m_PV_Sidewalk_list = main_m_PV_Sidewalk_list;
+
+		}
+		if (!main_m_RA_Rest_area_list.empty())
+		{
+			m_tplTool->m_RA_Rest_area_list = main_m_RA_Rest_area_list;
+
+		}
+		if (!main_m_RG_Road_marking_area_list.empty())
+		{
+			m_tplTool->m_RG_Road_marking_area_list = main_m_RG_Road_marking_area_list;
+
+		}
+		if (!main_m_SH_Shoulder_list.empty())
+		{
+			m_tplTool->m_SH_Shoulder_list = main_m_SH_Shoulder_list;
+
+		}
+		if (!main_m_SL_Slope_list.empty())
+		{
+			m_tplTool->m_SL_Slope_list = main_m_SL_Slope_list;
+
+		}
+		if (!main_m_TN_Tunnel_list.empty())
+		{
+			m_tplTool->m_TN_Tunnel_list = main_m_TN_Tunnel_list;
+
+		}
+		if (!main_m_UP_Underpass_list.empty())
+		{
+			m_tplTool->m_UP_Underpass_list = main_m_UP_Underpass_list;
+
+		}
+		if (!main_m_polylinesMap.empty())
+		{
+			m_tplTool->m_polylinesMap = main_m_polylinesMap;
+		}
+	}*/
+	
 
 	freezeUI(true);
 	m_UI->toolBarView->setDisabled(false);
@@ -7002,7 +7303,7 @@ void MainWindow::activatePointListPickingMode()
 	m_plpDlg->linkWith(win);
 	m_plpDlg->linkWithEntity(entity);
 
-	freezeUI(true);
+	freezeUI(false);
 
 	//we disable all other windows
 	disableAllBut(win);
@@ -7028,6 +7329,52 @@ void MainWindow::deactivatePointListPickingMode(bool state)
 	updateUI();
 }
 
+void MainWindow::ActionLoadFile(const QStringList& filePath, ccGLWindowInterface* destWin_1)
+{
+	ccLog::Print("Entered into action Load file");
+
+	if (filePath.isEmpty())
+	{
+		ccLog::Error("No file path provided. Aborting file load.");
+		return;
+	}
+
+	// Persistent settings
+	QSettings settings;
+	settings.beginGroup(ccPS::LoadFile());
+	QString currentPath = QFileInfo(filePath.isEmpty() ? "" : filePath.first()).absolutePath();
+	QString currentOpenDlgFilter = settings.value(ccPS::SelectedInputFilter(), BinFilter::GetFileFilter()).toString();
+
+	// Add all available file I/O filters (with import capabilities)
+	const QStringList filterStrings = FileIOFilter::ImportFilterList();
+	const QString& allFilter = filterStrings.at(0);
+
+	if (!filterStrings.contains(currentOpenDlgFilter))
+	{
+		currentOpenDlgFilter = allFilter;
+	}
+
+	// Save last loading parameters
+	settings.setValue(ccPS::CurrentPath(), currentPath);
+	settings.setValue(ccPS::SelectedInputFilter(), currentOpenDlgFilter);
+	settings.endGroup();
+
+	if (currentOpenDlgFilter == allFilter)
+	{
+		currentOpenDlgFilter.clear(); // This way, FileIOFilter will try to guess the file type automatically!
+	}
+
+	ccLog::Print(QString("Loading file: %1 with filter: %2").arg(filePath.isEmpty() ? "No file" : filePath.first()).arg(currentOpenDlgFilter));
+
+	// Load the file into the database
+	QStringList selectedFiles;
+	selectedFiles << filePath;
+
+	ccLog::Print("Before add to DB");
+	addToDB(selectedFiles, currentOpenDlgFilter, destWin_1);
+	ccLog::Print("After add to DB");
+}
+
 void MainWindow::activatePointPickingMode()
 {
 	ccGLWindowInterface* win = getActiveGLWindow();
@@ -7051,6 +7398,64 @@ void MainWindow::activatePointPickingMode()
 	}
 
 	m_ppDlg->linkWith(win);
+	m_ppDlg->selected_Path = Data_Path + "/CC_Points";
+
+	ccLog::Print(QString("Selected Path from the mainwindow @@ %1").arg(m_ppDlg->selected_Path));
+
+	if (intersectionCloud11)
+		m_ppDlg->intersectionCloud1 = intersectionCloud11;
+
+	if (intersectionCloud21)
+		m_ppDlg->intersectionCloud2 = intersectionCloud21;
+
+	if (intersectionCloud31)
+		m_ppDlg->intersectionCloud3 = intersectionCloud31;
+
+	if (intersectionCloud41)
+		m_ppDlg->intersectionCloud4 = intersectionCloud41;
+
+	if (intersectionCloud51)
+		m_ppDlg->intersectionCloud5 = intersectionCloud51;
+
+	if (intersectionCloud61)
+		m_ppDlg->intersectionCloud6 = intersectionCloud61;
+
+	if (intersectionCloud71)
+		m_ppDlg->intersectionCloud7 = intersectionCloud71;
+
+	if (intersectionCloud81)
+		m_ppDlg->intersectionCloud8 = intersectionCloud81;
+
+	if (intersectionCloud91)
+		m_ppDlg->intersectionCloud9 = intersectionCloud91;
+
+	if (intersectionCloud101)
+		m_ppDlg->intersectionCloud10 = intersectionCloud101;
+
+	if (intersectionCloud111)
+		m_ppDlg->intersectionCloud11 = intersectionCloud111;
+
+	if (intersectionCloud121)
+		m_ppDlg->intersectionCloud12 = intersectionCloud121;
+
+	if (intersectionCloud131)
+		m_ppDlg->intersectionCloud13 = intersectionCloud131;
+
+	if (intersectionCloud141)
+		m_ppDlg->intersectionCloud14 = intersectionCloud141;
+
+	if (intersectionCloud151)
+		m_ppDlg->intersectionCloud15 = intersectionCloud151;
+
+	if (intersectionCloud161)
+		m_ppDlg->intersectionCloud16 = intersectionCloud161;
+
+	if (intersectionCloud171)
+		m_ppDlg->intersectionCloud17 = intersectionCloud171;
+
+	if (intersectionCloud181)
+		m_ppDlg->intersectionCloud18 = intersectionCloud181;
+
 
 	freezeUI(true);
 
@@ -7065,16 +7470,91 @@ void MainWindow::activatePointPickingMode()
 
 void MainWindow::deactivatePointPickingMode(bool state)
 {
-	//if (m_ppDlg)
-	//	m_ppDlg->linkWith(nullptr);
+	/*if (m_ppDlg)
+		m_ppDlg->linkWith(nullptr);*/
 
 	//we enable all GL windows
-	enableAll();
+	//enableAll();
 
 	freezeUI(false);
 
 	updateUI();
 	redrawAll();
+}
+
+void MainWindow::createArrowAtVertex(const CCVector3d& vertex)
+{
+	ccLog::Print(QString("[createArrowAtVertex] Called with vertex: (%1, %2, %3)")
+		.arg(vertex.x, 0, 'f', 6)
+		.arg(vertex.y, 0, 'f', 6)
+		.arg(vertex.z, 0, 'f', 6));
+
+	ccMainAppInterface* m_app = MainWindow::TheInstance();
+	if (!m_app)
+	{
+		ccLog::Print("[createArrowAtVertex] Failed to get main app interface!");
+		return;
+	}
+
+	ccGLWindow* win = dynamic_cast<ccGLWindow*>(m_app->getActiveGLWindow());
+	if (!win)
+	{
+		ccLog::Print("[createArrowAtVertex] No active GL window found!");
+		return;
+	}
+
+	PointCoordinateType arrowHeight = 1.0f;
+	PointCoordinateType shaftRadius = 0.05f;
+
+	ccLog::Print("[createArrowAtVertex] Creating arrow shaft...");
+	ccCylinder* shaft = new ccCylinder(shaftRadius, arrowHeight, nullptr, "Arrow Shaft");
+	shaft->setColor(ccColor::Rgb(255, 0, 0));
+	shaft->setVisible(true);
+
+	ccGLMatrix transShaft;
+	transShaft.toIdentity();
+	transShaft.setTranslation(CCVector3(static_cast<PointCoordinateType>(vertex.x),
+		static_cast<PointCoordinateType>(vertex.y),
+		static_cast<PointCoordinateType>(vertex.z + arrowHeight / 2)));
+	shaft->applyGLTransformation_recursive();
+	shaft->setGLTransformation(transShaft);
+	ccLog::Print("[createArrowAtVertex] Shaft positioned.");
+
+	PointCoordinateType coneHeight = 0.1f;
+	ccLog::Print("[createArrowAtVertex] Creating arrowhead...");
+	ccCone* head = new ccCone(0.1f, 0.0f, coneHeight, 0, 0, nullptr, "Arrowhead");
+	head->setColor(ccColor::Rgb(255, 0, 0));
+	head->setVisible(true);
+
+	ccGLMatrix transHead;
+	transHead.toIdentity();
+	transHead.setTranslation(CCVector3(static_cast<PointCoordinateType>(vertex.x),
+		static_cast<PointCoordinateType>(vertex.y),
+		static_cast<PointCoordinateType>(vertex.z + arrowHeight + coneHeight / 2)));
+	head->applyGLTransformation_recursive();
+	head->setGLTransformation(transHead);
+	ccLog::Print("[createArrowAtVertex] Arrowhead positioned.");
+
+	m_app->addToDB(shaft);
+	m_app->addToDB(head);
+	ccLog::Print("[createArrowAtVertex] Arrow added to DB.");
+
+	win->redraw();
+	ccLog::Print("[createArrowAtVertex] Redraw triggered.");
+}
+
+void MainWindow::clearArrows()
+{
+	// Clear all stored arrows from the scene
+	for (ccHObject* arrow : m_arrowEntities)
+	{
+		ccMainAppInterface* m_app = MainWindow::TheInstance();
+		m_app->removeFromDB(arrow);
+	}
+
+	m_arrowEntities.clear();  // Clear the list of arrows
+
+	ccLog::Print("Cleared all arrows from the scene.");
 }
 
 void MainWindow::activateClippingBoxMode()
@@ -9773,6 +10253,2797 @@ void MainWindow::deactivateComparisonMode(int result)
 	updateUI();
 }
 
+void MainWindow::active_window()
+{
+	QDialog loading_window;
+	Ui::loading_window Loading_windowUi{};
+	Loading_windowUi.setupUi(&loading_window);
+
+	QObject::connect(Loading_windowUi.btn_las, &QToolButton::clicked, [=, &loading_window]()
+		{
+			filePath1 = QFileDialog::getOpenFileNames(this, "Select LAS File", "", "LAS Files (*.las);;All Files (*)");
+			if (!filePath1.isEmpty())
+			{
+				for (const QString& path : filePath1)
+				{
+					ccLog::Print(QString("Selected LAS file: %1").arg(path));
+				}
+				Loading_windowUi.lineEdit_1->setText(filePath1.join("; "));
+				//ccLog::Print(QString("Las file path from the mainwindow %1").arg(filePath1));
+				//Loading_windowUi.lineEdit_1->setText(filePath1);
+			}
+			else
+			{
+				ccLog::Print("No Las file selected.");
+			}
+
+		});
+	QObject::connect(Loading_windowUi.btn_trajectory, &QToolButton::clicked, [=, &loading_window]()
+		{
+			filePath2 = QFileDialog::getOpenFileName(this, "Select Trajectory File", "", "Trajectory files(*.Csv);;All Files(*)");
+			if (!filePath2.isEmpty())
+			{
+				Trajectory_Path = filePath2;
+				ccLog::Print(QString("Trajectory file path for the reference from the mainwindow %1").arg(Trajectory_Path));
+				Loading_windowUi.lineEdit_2->setText(filePath2);
+			}
+			else
+			{
+				ccLog::Print("No Trajectory file selected.");
+			}
+
+		});
+	QObject::connect(Loading_windowUi.btn_Network, &QToolButton::clicked, [=, &loading_window]()
+		{
+			filePath3 = QFileDialog::getOpenFileName(this, "Select Shp File", "", "CSV files(*.shp);;All Files(*)");
+			if (!filePath3.isEmpty())
+			{
+				ccLog::Print(QString("Network file path from the mainwindow %1").arg(filePath3));
+				Loading_windowUi.lineEdit_3->setText(filePath3);
+			}
+			else
+			{
+				ccLog::Print("No Network file selected.");
+			}
+
+		});
+	QObject::connect(Loading_windowUi.btn_Image, &QToolButton::clicked, [=, &loading_window]()
+		{
+			filePath4 = QFileDialog::getExistingDirectory(this, "Select Image Folder Path", "");
+			if (!filePath4.isEmpty())
+			{
+				Image_Folder_Path = filePath4;
+				ccLog::Print(QString("Image Folder Path for the reference from the mainwindow %1").arg(Image_Folder_Path));
+				Loading_windowUi.lineEdit_4->setText(filePath4);
+			}
+			else
+			{
+				ccLog::Print("No Image folder path selected.");
+			}
+
+		});
+	QObject::connect(Loading_windowUi.btn_Data, &QToolButton::clicked, [=, &loading_window]()
+		{
+			filePath5 = QFileDialog::getExistingDirectory(this, "Select Data Folder Path", "");
+			if (!filePath5.isEmpty())
+			{
+				Data_Path = filePath5;
+				ccLog::Print(QString("Data Folder Path for the reference from the mainwindow %1").arg(Data_Path));
+				Loading_windowUi.lineEdit_5->setText(filePath5);
+				QString CC_Points_path = filePath5 + "/CC_Points";
+				QString CC_Lines_path = filePath5 + "/CC_Lines";
+				QString CC_Polygon_path = filePath5 + "/CC_Polygon";
+				QString CC_Csv_Files_Path = CC_Lines_path + "/Csv Files";
+				QString CC_Csv_Files_Path1 = CC_Polygon_path + "/Csv Files";
+				QString selectedFile = filePath5 + "//CC_WorkSpace.wor";
+
+				if (QDir().mkdir(CC_Points_path))
+				{
+					ccLog::Print("Created folder: " + CC_Points_path);
+					/*out << "  - " << CC_Points_path << "\n";*/
+				}
+				else
+				{
+					ccLog::Warning("Failed to create folder: " + CC_Points_path);
+					/*out << "  - " << CC_Points_path << "\n";*/
+				}
+
+				if (QDir().mkdir(CC_Lines_path))
+				{
+					ccLog::Print("Created folder: " + CC_Lines_path);
+					/*out << "  - " << CC_Lines_path << "\n";*/
+				}
+				else
+				{
+					ccLog::Warning("Failed to create folder: " + CC_Lines_path);
+					/*out << "  - " << CC_Lines_path << "\n";*/
+				}
+
+				if (QDir().mkdir(CC_Polygon_path))
+				{
+					ccLog::Print("Created folder: " + CC_Polygon_path);
+				}
+				else
+				{
+					ccLog::Warning("Failed to create folder: " + CC_Polygon_path);
+				}
+
+				if (QDir().mkdir(CC_Csv_Files_Path))
+				{
+					ccLog::Print("Created folder: " + CC_Csv_Files_Path);
+					/*out << "  - " << CC_Lines_path << "\n";*/
+				}
+				else
+				{
+					ccLog::Warning("Failed to create folder: " + CC_Csv_Files_Path);
+					/*out << "  - " << CC_Lines_path << "\n";*/
+				}
+
+				if (QDir().mkdir(CC_Csv_Files_Path1))
+				{
+					ccLog::Print("Created folder: " + CC_Csv_Files_Path1);
+				}
+				else
+				{
+					ccLog::Warning("Failed to create folder: " + CC_Csv_Files_Path1);
+				}
+
+				worFilePath = selectedFile;
+				QFile worFile(worFilePath);
+				if (worFile.open(QIODevice::WriteOnly | QIODevice::Text))
+				{
+					QTextStream out(&worFile);
+					// Example content for the .wor file
+					out << "Project Path: " << worFilePath << "\n";
+					out << "Entities:\n";
+					/*out << "  - Entity1\n";
+					out << "  - Entity2\n"; */
+
+					QString lasFilePath = Loading_windowUi.lineEdit_1->text();
+					QString TrajectoryPath = Loading_windowUi.lineEdit_2->text();
+					QString NetworkPath = Loading_windowUi.lineEdit_3->text();
+					QString ImageFolderPath = Loading_windowUi.lineEdit_4->text();
+					QString DataFilePath = Loading_windowUi.lineEdit_5->text();
+
+					out << "  - lasFilePath: " << lasFilePath << "\n";
+					out << "  - TrajectoryPath: " << TrajectoryPath << "\n";
+					out << "  - NetworkPath: " << NetworkPath << "\n";
+					out << "  - ImageFolderPath: " << ImageFolderPath << "\n";
+					out << "  - DataFilePath: " << DataFilePath << "\n";
+
+					worFile.close();
+					ccLog::Print(QString("Successfully created .wor file at: %1").arg(worFilePath));
+				}
+				else
+				{
+					ccLog::Warning(QString("Failed to create .wor file at: %1").arg(worFilePath));
+				}
+			}
+			else
+			{
+				ccLog::Print("No Data folder path selected.");
+			}
+
+		});
+
+	QObject::connect(Loading_windowUi.btn_Save, &QPushButton::clicked, [=, &loading_window]()
+		{
+
+			if (filePath4.isEmpty()) {
+				QMessageBox::warning(&loading_window, "Missing File", "create .wor file.");
+				return;
+			}
+
+			ccGLWindow* win_View_2 = nullptr;
+			MainWindow* main = MainWindow::TheInstance();
+			if (!main) {
+				ccLog::Error("MainWindow instance is null!");
+				return;
+			}
+
+			bool view1Found = false;
+			bool view2Exists = false;
+			bool view3Exists = false;
+			std::vector<ccGLWindowInterface*> glWindows;
+			main->GetGLWindows(glWindows);
+			for (ccGLWindowInterface* win : glWindows) {
+				if (win) {
+					if (win->getUniqueID() == 1) {
+						win_View_2 = dynamic_cast<ccGLWindow*>(win);
+					}
+					else if (win->getUniqueID() == 2) {
+						view2Exists = true;
+					}
+					else if (win->getUniqueID() == 3) {
+						view3Exists = true;
+					}
+				}
+			}
+
+			if (!view2Exists) {
+				main->new3DView();
+			}
+			if (!view3Exists) {
+				main->new3DView();
+			}
+
+			// Use consistent global shift for all files
+			CCVector3d loadCoordinatesShift(0, 0, 0);
+			bool loadCoordinatesTransEnabled = false;
+
+			FileIOFilter::LoadParameters loadParams;
+			loadParams.alwaysDisplayLoadDialog = true;
+			loadParams.shiftHandlingMode = ccGlobalShiftManager::DIALOG_IF_NECESSARY;
+			loadParams._coordinatesShift = &loadCoordinatesShift;
+			loadParams._coordinatesShiftEnabled = &loadCoordinatesTransEnabled;
+			loadParams.parentWidget = this;
+
+			QStringList allFiles = filePath1 << filePath2 << filePath3;
+			if (!allFiles.isEmpty())
+			{
+				for (const QString& filepath : allFiles)
+				{
+					CC_FILE_ERROR result = CC_FERR_NO_ERROR;
+					ccHObject* loaded = FileIOFilter::LoadFromFile(filepath, loadParams, result);
+
+					if (!loaded || result != CC_FERR_NO_ERROR)
+					{
+						ccLog::Error(QString("Failed to load file: %1").arg(filepath));
+						continue;
+					}
+
+					main->addToDB(loaded);
+
+					// Now ensure that the object is displayed in the correct window
+					if (win_View_2)
+					{
+						ccLog::Print("win_view 1 found");
+
+						// Display the object recursively in the window (i.e., all its children too)
+						loaded->setDisplay_recursive(win_View_2);
+
+						// Redraw the window to ensure the display is updated with the new object
+						win_View_2->redraw();
+
+						// Optionally: refresh the window to immediately update the view
+						win_View_2->refresh();
+
+						win_View_2->update();
+					}
+					else
+					{
+						ccLog::Print("win_view 1 is not found");
+					}
+
+				}
+
+				// Print global shift only once (after loading the first file)
+				if (loadCoordinatesTransEnabled)
+				{
+					ccLog::Print(QString("Applied Global Shift: [%1, %2, %3]")
+						.arg(loadCoordinatesShift.x, 0, 'f', 8)
+						.arg(loadCoordinatesShift.y, 0, 'f', 8)
+						.arg(loadCoordinatesShift.z, 0, 'f', 8));
+				}
+
+				main->m_mdiArea->tileSubWindows();
+			}
+			else
+			{
+				ccLog::Print("No LAS or SHP files to load.");
+			}
+
+			/*if (win_View_2)
+			{
+				QStringList fileList;
+
+				fileList << filePath1 << filePath2 << filePath3;
+				main->ActionLoadFile(fileList, win_View_2);
+				main->m_mdiArea->tileSubWindows();
+			}
+			else
+			{
+				ccLog::Print("View1 window not found");
+				return;
+			}*/
+
+			QString imagePathFile = "C:/Required/ImagePath.txt";
+			QFile imagePath(imagePathFile);
+
+			// Open the file in WriteOnly mode, which creates it if it doesn't exist,
+			// or clears it if it does.
+			if (imagePath.open(QIODevice::WriteOnly | QIODevice::Text))
+			{
+				QTextStream out(&imagePath);
+				out << filePath4;
+				imagePath.close();
+			}
+			else
+			{
+				ccLog::Error("Failed to create or write to ImagePath.txt.");
+				return;
+			}
+
+			QString dataPathFile = "C:/Required/DataPath.txt";
+			QFile dataPath(dataPathFile);
+
+			// Open the file in WriteOnly mode, which creates it if it doesn't exist,
+			// or clears it if it does.
+			if (dataPath.open(QIODevice::WriteOnly | QIODevice::Text))
+			{
+				QTextStream out(&dataPath);
+				out << filePath5;
+				dataPath.close();
+			}
+			else
+			{
+				ccLog::Error("Failed to create or write to ImagePath.txt.");
+				return;
+			}
+
+			loading_window.reject();
+		});
+	QObject::connect(Loading_windowUi.btn_Cancel, &QPushButton::clicked, [=, &loading_window]() {
+
+		loading_window.reject();
+
+		});
+
+	loading_window.exec();
+
+}
+
+struct Vertex
+{
+	double x;
+	double y;
+	double z;
+};
+
+
+QList<Vertex> readCSVFile(const QString& filePath)
+{
+	QList<Vertex> vertices;
+	QFile file(filePath);
+
+	if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+	{
+		ccLog::Error(QString("Cannot open file: %1").arg(filePath));
+		return vertices;
+	}
+
+	QTextStream in(&file);
+	while (!in.atEnd())
+	{
+		QString line = in.readLine().trimmed();
+		ccLog::Print(QString("CSV Line: %1").arg(line));
+
+		QStringList parts = line.split(';');
+
+		QString lineStringPart = parts.last().trimmed();  // Get the LINESTRINGZ(...)
+		if (!lineStringPart.startsWith("LINESTRINGZ("))
+		{
+			ccLog::Print("Skipping line: No LINESTRINGZ.");
+			continue;
+		}
+
+		// Remove "LINESTRINGZ(" prefix and ")" suffix
+		lineStringPart = lineStringPart.mid(QString("LINESTRINGZ(").length());
+		lineStringPart.chop(1);  // remove trailing ')'
+
+		// Split into individual coordinate sets
+		QStringList coords = lineStringPart.split(',', Qt::SkipEmptyParts);
+		for (const QString& coordStr : coords)
+		{
+			QStringList xyz = coordStr.trimmed().split(' ', Qt::SkipEmptyParts);
+			if (xyz.size() != 3)
+			{
+				ccLog::Print("Skipping invalid coordinate triplet.");
+				continue;
+			}
+
+			bool okX, okY, okZ;
+			double x = xyz[0].toDouble(&okX);
+			double y = xyz[1].toDouble(&okY);
+			double z = xyz[2].toDouble(&okZ);
+
+			if (okX && okY && okZ)
+			{
+				ccLog::Print(QString("Parsed vertex: (%1, %2, %3)").arg(x).arg(y).arg(z));
+				vertices.append(Vertex{ x, y, z });
+			}
+			else
+			{
+				ccLog::Print("Skipping line: conversion failed.");
+			}
+		}
+	}
+
+	ccLog::Print(QString("Loaded %1 vertices from CSV").arg(vertices.size()));
+	return vertices;
+}
+
+void MainWindow::activateLayerPropertyMode()
+{
+	ccLog::Print("Entered into active layer mode");
+
+	if (!haveSelection())
+	{
+		ccConsole::Error(tr("Select at least one entity (point cloud or mesh)!"));
+		return;
+	}
+
+	QDialog* Layer_Properties = new QDialog(this);
+	Ui::Layer_Properties* Layer_PropertiesUi = new Ui::Layer_Properties();
+	Layer_PropertiesUi->setupUi(Layer_Properties);
+
+	QStringList layerOptions;
+	layerOptions << "Default";
+	for (int i = 1; i <= 16; ++i)
+	{
+		layerOptions << QString::number(i);
+	}
+
+	for (const QString& option : layerOptions)
+	{
+		Layer_PropertiesUi->comboBox->addItem(option);
+	}
+
+	if (!m_selectedEntities.empty())
+	{
+		bool allVisible = std::all_of(m_selectedEntities.begin(), m_selectedEntities.end(), [](ccHObject* e)
+			{
+				return e && e->isVisible();
+			});
+
+		Layer_PropertiesUi->checkBox_3->setChecked(allVisible);
+	}
+
+	connect(Layer_PropertiesUi->comboBox, &QComboBox::currentTextChanged, this, [this](const QString& selectcode)
+		{
+			if (selectcode == "Default" || m_selectedEntities.empty())
+				return;
+
+			bool ok = false;
+			int sizeOrWidth = selectcode.toInt(&ok);
+			if (!ok)
+				return;
+
+			for (ccHObject* entity : m_selectedEntities)
+			{
+				if (!entity)
+					continue;
+
+				if (entity->isA(CC_TYPES::POINT_CLOUD))
+				{
+					ccPointCloud* cloud = static_cast<ccPointCloud*>(entity);
+					cloud->setPointSize(static_cast<unsigned>(sizeOrWidth));
+					ccLog::Print(QString("Set point size to %1").arg(sizeOrWidth));
+				}
+				else if (entity->isA(CC_TYPES::POLY_LINE))
+				{
+					ccPolyline* polyline = static_cast<ccPolyline*>(entity);
+					polyline->setWidth(static_cast<PointCoordinateType>(sizeOrWidth));
+					ccLog::Print(QString("Set polyline width to %1").arg(sizeOrWidth));
+				}
+
+				ccGLWindow* win = dynamic_cast<ccGLWindow*>(entity->getDisplay());
+				if (win)
+				{
+					win->redraw();
+				}
+			}
+		});
+
+	connect(Layer_PropertiesUi->checkBox_3, &QCheckBox::toggled, this, [this](bool checked)
+		{
+			if (m_selectedEntities.empty())
+				return;
+
+			for (ccHObject* entity : m_selectedEntities)
+			{
+				if (!entity)
+					continue;
+
+				entity->setVisible(checked);
+
+				ccGLWindow* win = dynamic_cast<ccGLWindow*>(entity->getDisplay());
+				if (win)
+				{
+					win->redraw();
+				}
+			}
+		});
+
+	connect(Layer_PropertiesUi->toolButton, &QToolButton::clicked, this, [this]()
+		{
+			if (m_selectedEntities.empty())
+				return;
+
+			QColor pickedColor = QColorDialog::getColor(Qt::white, this, "Select Color");
+
+			if (!pickedColor.isValid())
+				return;
+
+			ccColor::Rgb color(static_cast<ColorCompType>(pickedColor.red()),
+				static_cast<ColorCompType>(pickedColor.green()),
+				static_cast<ColorCompType>(pickedColor.blue()));
+
+			for (ccHObject* obj : m_selectedEntities)
+			{
+				if (!obj)
+					continue;
+
+				if (obj->isA(CC_TYPES::POINT_CLOUD))
+				{
+					ccPointCloud* pc = static_cast<ccPointCloud*>(obj);
+					pc->setColor(color);
+					pc->showColors(true);
+					pc->prepareDisplayForRefresh_recursive();
+				}
+				else
+				{
+					ccLog::Print("color is not being applied");
+				}
+			}
+
+			refreshAll();
+			updateUI();
+		});
+
+	Layer_PropertiesUi->checkBox_3->setChecked(true);  // or set according to your data
+
+	connect(Layer_PropertiesUi->checkBox_2, &QCheckBox::toggled, this, [this, Layer_PropertiesUi](bool checked)
+		{
+			// When checkBox_2 is toggled, draw arrows for the vertices in the CSV
+			if (checked)
+			{
+				ccLog::Print("111111111");
+
+				QString csvFilePath = "C:/Users/HemaP/Desktop/CSV/DT_Ditch.csv";  // Set the correct file path here
+				QList<Vertex> vertices = readCSVFile(csvFilePath);
+
+				ccLog::Print("2222222222");
+
+				ccLog::Print(QString("Loaded %1 vertices from CSV").arg(vertices.size()));
+
+				// Loop through the vertices and draw arrows at each point
+				for (const Vertex& vertex : vertices)
+				{
+					createArrowAtVertex(CCVector3d(vertex.x + GScaleX, vertex.y + GScaleY, vertex.z + GScaleZ));
+				}
+
+				ccLog::Print("3333333333");
+				// You can call updateUI() or any other function to refresh the view if needed
+				updateUI();
+			}
+			else
+			{
+				// Optionally, clear the arrows if needed
+				clearArrows();
+			}
+		});
+
+	Layer_Properties->setWindowFlags(Layer_Properties->windowFlags() | Qt::Tool);
+	Layer_Properties->setAttribute(Qt::WA_DeleteOnClose);
+	Layer_Properties->show();
+
+
+	ccLog::Print("activating the layer property button");
+}
+
+void MainWindow::AssetCount_disply()
+{
+	ccLog::Print("Entered into Asset count display");
+
+	QDialog Asset_Count;
+	Ui::Count_Asset Ui_Count_Asset{};
+	Ui_Count_Asset.setupUi(&Asset_Count);
+
+	QString Folder = Data_Path;
+	QString pointsFolder = QDir(Folder).filePath("CC_Points");
+	QString linesFolder = QDir(Folder).filePath("CC_Lines");
+	QString PolygonFolder = QDir(Folder).filePath("CC_Polygon");
+	ccLog::Print(QString("Points folder: %1").arg(pointsFolder));
+	ccLog::Print(QString("Lines folder: %1").arg(linesFolder));
+	ccLog::Print(QString("Polygon folder: %1").arg(PolygonFolder));
+
+	QDir pointsDir(pointsFolder);
+	QDir linesDir(linesFolder);
+	QDir PolygonDir(PolygonFolder);
+
+	QStringList pointCsvFiles = pointsDir.entryList(QStringList() << "*.csv", QDir::Files);
+	QStringList lineCsvFiles = linesDir.entryList(QStringList() << "*.csv", QDir::Files);
+	QStringList PolygonCsvFiles = PolygonDir.entryList(QStringList() << "*.csv", QDir::Files);
+
+	int pointCount = 0;
+	int lineCount = 0;
+	int PolygonCount = 0;
+	double totalLength = 0.0;
+	double Polygon_totalLen = 0.0;
+
+	//Points_count
+	for (const QString& fileName : pointCsvFiles)
+	{
+		QFile file(pointsDir.filePath(fileName));
+		if (file.open(QIODevice::ReadOnly | QIODevice::Text))
+		{
+			QTextStream in(&file);
+			int rowCount = 0;
+
+
+			int checkIndex = 0;
+
+			if (fileName.startsWith("VL_Vertical_reflector", Qt::CaseInsensitive))
+				checkIndex = 0;
+			else if (fileName.startsWith("MS_Milestones", Qt::CaseInsensitive))
+				checkIndex = 0;
+			else if (fileName.startsWith("AC_Access", Qt::CaseInsensitive))
+				checkIndex = 0;
+			else if (fileName.startsWith("EP_Extra_paved_area", Qt::CaseInsensitive))
+				checkIndex = 0;
+			else if (fileName.startsWith("DS_Downspout", Qt::CaseInsensitive))
+				checkIndex = 0;
+			else if (fileName.startsWith("HP_Horizontal_reflector_point", Qt::CaseInsensitive))
+				checkIndex = 0;
+			else if (fileName.startsWith("VS_Vertical_Signs", Qt::CaseInsensitive))
+				checkIndex = 0;
+			else if (fileName.startsWith("IS_Intersections", Qt::CaseInsensitive))
+				checkIndex = 0;
+			else if (fileName.startsWith("LG_Traffic_lighting", Qt::CaseInsensitive))
+				checkIndex = 0;
+			else if (fileName.startsWith("LK_Links", Qt::CaseInsensitive))
+				checkIndex = 0;
+			else if (fileName.startsWith("OP_Overpass", Qt::CaseInsensitive))
+				checkIndex = 0;
+			else if (fileName.startsWith("RC_Railway_crossing", Qt::CaseInsensitive))
+				checkIndex = 0;
+			else if (fileName.startsWith("RD_Roundabout", Qt::CaseInsensitive))
+				checkIndex = 0;
+			else if (fileName.startsWith("RP_Road_marking_point", Qt::CaseInsensitive))
+				checkIndex = 0;
+			else if (fileName.startsWith("SS_Sign_support", Qt::CaseInsensitive))
+				checkIndex = 0;
+			else if (fileName.startsWith("TC_Traffic_calming_elements", Qt::CaseInsensitive))
+				checkIndex = 0;
+			else if (fileName.startsWith("TL_Traffic_lights", Qt::CaseInsensitive))
+				checkIndex = 0;
+			else if (fileName.startsWith("VM_Variable_message_panel", Qt::CaseInsensitive))
+				checkIndex = 0;
+
+			ccLog::Print(QString("Processing %1 with checkIndex %2").arg(fileName).arg(checkIndex));
+
+			while (!in.atEnd())
+			{
+				QString line = in.readLine().trimmed();
+				if (!line.isEmpty())
+				{
+					QStringList columns = line.split(';');
+
+					// Check if the required index exists and is filled
+					if (columns.size() > checkIndex && !columns[checkIndex].trimmed().isEmpty())
+					{
+						rowCount++;
+					}
+				}
+			}
+			file.close();
+			pointCount += rowCount;
+
+			ccLog::Print(QString("File: %1, Rows counted: %2").arg(fileName).arg(rowCount));
+		}
+	}
+
+	Ui_Count_Asset.Pointcount_txbx->setText(QString::number(pointCount));
+
+	//Lines_count
+	for (const QString& fileName : lineCsvFiles)
+	{
+		QFile file(linesDir.filePath(fileName));
+		if (file.open(QIODevice::ReadOnly | QIODevice::Text))
+		{
+			QTextStream in(&file);
+			int rowCount = 0;
+			
+			ccLog::Print(QString("Checking %1").arg(fileName));
+
+			while (!in.atEnd())
+			{
+				QString line = in.readLine();
+				if (line.trimmed().isEmpty())
+					continue;
+
+				QStringList columns = line.split(';');
+
+			
+					int idx = line.indexOf("LINESTRINGZ(");
+					if (idx != -1)
+					{
+						rowCount++;
+
+						QString lineStringPart = line.mid(idx + QString("LINESTRINGZ(").length());
+						lineStringPart = lineStringPart.trimmed();
+
+						// Remove trailing ')'
+						if (lineStringPart.endsWith(")"))
+							lineStringPart.chop(1);
+
+						QStringList pointStrings = lineStringPart.split(",", Qt::SkipEmptyParts);
+
+						QVector<QVector3D> points;
+						for (const QString& pointStr : pointStrings)
+						{
+							QStringList coords = pointStr.trimmed().split(QRegExp("\\s+"), Qt::SkipEmptyParts);
+							if (coords.size() >= 3)
+							{
+								double x = coords[0].toDouble();
+								double y = coords[1].toDouble();
+								double z = coords[2].toDouble();
+
+								QString X = QString::number(x, 'f', 6);
+								QString Y = QString::number(y, 'f', 6);
+								QString Z = QString::number(z, 'f', 6);
+
+								points.append(QVector3D(x, y, z));
+								ccLog::Print(QString("coordinates of x,y,z %1 %2 %3").arg(X).arg(Y).arg(Z));
+							}
+						}
+
+						// Calculate length between consecutive points
+						double rowLength = 0.0;
+						for (int i = 1; i < points.size(); ++i)
+						{
+
+							double dx = points[i].x() - points[i - 1].x();
+							double dy = points[i].y() - points[i - 1].y();
+							double dz = points[i].z() - points[i - 1].z();
+							ccLog::Print(QString("dx: %1").arg(dx, 0, 'f', 6));
+							ccLog::Print(QString("dy: %1").arg(dy, 0, 'f', 6));
+							ccLog::Print(QString("dz: %1").arg(dz, 0, 'f', 6));
+							double dx2 = dx * dx;
+							double dy2 = dy * dy;
+							double dz2 = dz * dz;
+							double segmentLength = std::sqrt(dx2 + dy2 + dz2);
+							totalLength += segmentLength;
+							rowLength += segmentLength;
+						}
+						ccLog::Print(QString("Row Length %1").arg(rowLength));
+					}
+				}
+			
+			file.close();
+			lineCount += rowCount;
+		}
+	}
+
+
+	Ui_Count_Asset.LineLength_txbx->setText(QString::number(totalLength));
+	Ui_Count_Asset.Linecount_txbx->setText(QString::number(lineCount));
+
+	for (const QString& fileName : PolygonCsvFiles)
+	{
+		QFile file(PolygonDir.filePath(fileName));
+		if (file.open(QIODevice::ReadOnly | QIODevice::Text))
+		{
+			QTextStream in(&file);
+			int rowCount = 0;
+			ccLog::Print(QString("Checking file: %1").arg(fileName));
+
+			while (!in.atEnd())
+			{
+				QString line = in.readLine();
+				if (line.trimmed().isEmpty())
+					continue;
+
+				int idx = line.indexOf("POLYGON(");
+				if (idx != -1)
+				{
+					rowCount++;
+
+					QString polygonPart = line.mid(idx + QString("POLYGON(").length());
+					polygonPart = polygonPart.trimmed();
+
+					// Remove trailing ')'
+					if (polygonPart.endsWith(")"))
+						polygonPart.chop(1);
+
+					QStringList pointStrings = polygonPart.split(",", Qt::SkipEmptyParts);
+
+					QVector<QVector3D> points;
+					for (const QString& pointStr : pointStrings)
+					{
+						QStringList coords = pointStr.trimmed().split(QRegExp("\\s+"), Qt::SkipEmptyParts);
+						if (coords.size() >= 3)
+						{
+							double x = coords[0].toDouble();
+							double y = coords[1].toDouble();
+							double z = coords[2].toDouble();
+
+							QString X = QString::number(x, 'f', 6);
+							QString Y = QString::number(y, 'f', 6);
+							QString Z = QString::number(z, 'f', 6);
+
+							points.append(QVector3D(x, y, z));
+							ccLog::Print(QString("coordinates of x,y,z %1 %2 %3").arg(X).arg(Y).arg(Z));
+						}
+					}
+
+					// Calculate length between consecutive points + closing
+					double rowLength = 0.0;
+					for (int i = 1; i < points.size(); ++i)
+					{
+						double dx = points[i].x() - points[i - 1].x();
+						double dy = points[i].y() - points[i - 1].y();
+						double dz = points[i].z() - points[i - 1].z();
+						ccLog::Print(QString("dx: %1 dy: %2 dz: %3").arg(dx, 0, 'f', 6).arg(dy, 0, 'f', 6).arg(dz, 0, 'f', 6));
+						double segmentLength = std::sqrt(dx * dx + dy * dy + dz * dz);
+						Polygon_totalLen += segmentLength;
+						rowLength += segmentLength;
+					}
+
+					// Closing polygon (last to first)
+					if (points.size() > 2)
+					{
+						const QVector3D& first = points.first();
+						const QVector3D& last = points.last();
+						double dx = first.x() - last.x();
+						double dy = first.y() - last.y();
+						double dz = first.z() - last.z();
+						ccLog::Print(QString("Closing segment dx: %1 dy: %2 dz: %3").arg(dx, 0, 'f', 6).arg(dy, 0, 'f', 6).arg(dz, 0, 'f', 6));
+						double closingSegment = std::sqrt(dx * dx + dy * dy + dz * dz);
+						Polygon_totalLen += closingSegment;
+						rowLength += closingSegment;
+					}
+
+					ccLog::Print(QString("Polygon Row Length: %1").arg(rowLength));
+				}
+			}
+			file.close();
+			PolygonCount += rowCount;
+		}
+	}
+
+	Ui_Count_Asset.PolygonCount_txbx->setText(QString::number(PolygonCount));
+	Ui_Count_Asset.PolygonLen_txbx->setText(QString::number(Polygon_totalLen));
+
+	
+	Asset_Count.exec();
+}
+
+ccHObject* MainWindow::findFolderByName(ccHObject* parent, const QString& folderName)
+{
+	if (!parent) return nullptr;
+
+	if (parent->getName().compare(folderName, Qt::CaseInsensitive) == 0)
+		return parent;
+
+	for (unsigned i = 0; i < parent->getChildrenNumber(); ++i)
+	{
+		ccHObject* child = parent->getChild(i);
+		if (ccHObject* found = findFolderByName(child, folderName))
+			return found;
+	}
+	return nullptr;
+}
+
+void MainWindow::collectDescendants(ccHObject* parent, ccHObject::Container& out)
+{
+	if (!parent)
+		return;
+
+	for (int i = 0; i < parent->getChildrenNumber(); ++i)
+	{
+		ccHObject* child = parent->getChild(i);
+		if (child)
+		{
+			out.push_back(child);
+			collectDescendants(child, out); // recurse
+		}
+	}
+}
+
+
+void MainWindow::AssetCsv_display()
+{
+	ccLog::Print("Entered into AssetCsv display");
+	// Mapping from CSV asset names to DBRoot folder names
+	QMap<QString, QString> assetToFolder = {
+		{"CU_Curb", "bCurb"},
+		{"CR_Crossing", "bCrossing"},
+		{"GT_Gutter", "bGutter"},
+		{"GD_Guardrails", "bGuardrails_1"},
+		{"HR_Horizontal_reflector", "bHorizontal_reflector"},
+		{"RM_Road_Marking_Lines", "bRoad_Marking_Lines"},
+		{"WA_Wall", "bWall"},
+		{"Reference_Edge_Lines", "bReference_Edge_Lines"},
+		{"DI_Ditch", "bDitch"},
+		{"DL_Duplications_roads_and_lanes", "bDuplications_roads"},
+		{"FM_Firm", "bFirm"},
+		{"ID_Island", "bIsland"},
+		{"PC_Pedestrian_crossing", "bPedestrian_crossing"},
+		{"PV_Sidewalk", "bSidewalk"},
+		{"RA_Rest_area", "bRest_area"},
+		{"RG_Road_marking_area", "bRoad_marking_area"},
+		{"SH_Shoulder", "bShoulder"},
+		{"SL_Slope", "bSlope"},
+		{"TN_Tunnel", "bTunnel"},
+		{"UP_Underpass", "bUnderpass"},
+		{"VS_Vertical_Signs","VS_Vertical_Signs"},
+		{"VL_Vertical_reflector","VL_Vertical_reflector"},
+		{"AC_Access","AC_Access"},
+		{"EP_Extra_paved_area","EP_Extra_paved_area"},
+		{"DS_Downspout","DS_Downspout"},
+		{"HP_Horizontal_reflector_point","HP_Horizontal_reflector_point"},
+		{"IS_Intersections","IS_Intersections"},
+		{"LG_Traffic_lighting","LG_Traffic_lighting"},
+		{"OP_Overpass","OP_Overpass"},
+		{"RC_Railway_crossing","RC_Railway_crossing"},
+		{"RD_Roundabout","RD_Roundabout"},
+		{"RP_Road_marking_point","RP_Road_marking_point"},
+		{"SS_Sign_support","SS_Sign_support"},
+		{"TC_Traffic_calming_elements","TC_Traffic_calming_elements"},
+		{"VM_Variable_message_panel","VM_Variable_message_panel"}
+
+	};
+
+	QString CsvLoad_Path = Data_Path;
+	ccLog::Print(QString("Data Path is %1").arg(CsvLoad_Path));
+	QStringList subfolders = { "CC_Points", "CC_Lines", "CC_Polygon" };
+
+
+	QDialog CSVLoad;
+	Ui::CSVLoad Ui_CSVLoad{};
+	Ui_CSVLoad.setupUi(&CSVLoad);
+	QGridLayout* gridLayout = CSVLoad.findChild<QGridLayout*>("gridLayout");
+
+	QString settingsFile = QDir(CsvLoad_Path).filePath("settings.ini");
+	QSettings initSettings(settingsFile, QSettings::IniFormat);
+
+
+	if (gridLayout)
+	{
+		QStringList headers = { "Name", "Colour", "Width", "Visible" };
+		for (int col = 0; col < headers.size(); ++col)
+		{
+			QLabel* label = new QLabel(headers[col], &CSVLoad);
+			QFont font;
+			font.setBold(true);
+			label->setFont(font);
+			label->setAlignment(Qt::AlignCenter);
+			gridLayout->addWidget(label, 0, col);
+		}
+
+		int currentRow = 1;
+
+		for (const QString& subfolder : subfolders)
+		{
+			QString fullPath = QDir(CsvLoad_Path).filePath(subfolder);
+			ccLog::Print(QString("Checking folder: %1").arg(fullPath));
+
+			QDir dir(fullPath);
+			if (!dir.exists())
+			{
+				ccLog::Warning(QString("Folder not found: %1").arg(fullPath));
+				continue;
+			}
+
+			QStringList csvFiles = dir.entryList(QStringList() << "*.csv", QDir::Files);
+			for (const QString& csvFile : csvFiles)
+			{
+				QString csvFileName = QFileInfo(csvFile).baseName();
+				if (csvFileName == "Deleted_Values")
+				{
+					ccLog::Print("Skipping Deleted_Values.csv file");
+					continue;
+				}
+
+				// Name column
+				QLabel* nameLabel = new QLabel(csvFileName, &CSVLoad);
+				gridLayout->addWidget(nameLabel, currentRow, 0);
+
+				// --- Color mapping (same as your code) ---
+				ccColor::Rgb linecolor = ccColor::white;
+				if (csvFileName == "CU_Curb") linecolor = ccColor::green;
+				else if (csvFileName == "GD_Guardrails") linecolor = ccColor::yellow;
+				else if (csvFileName == "GT_Gutter") linecolor = ccColor::magenta;
+				else if (csvFileName == "HR_Horizontal_reflector") linecolor = ccColor::blue;
+				else if (csvFileName == "RM_Road_Marking_Lines") linecolor = ccColor::Rgb(255, 0, 127);
+				else if (csvFileName == "WA_Wall") linecolor = ccColor::Rgb(153, 153, 0);
+				else if (csvFileName == "Reference_Edge_Lines") linecolor = ccColor::orange;
+				else if (csvFileName == "CR_Crossing") linecolor = ccColor::Rgb(170, 0, 255);
+				else if (csvFileName == "DI_Ditch") linecolor = ccColor::Rgb(255, 85, 127);
+				else if (csvFileName == "DL_Duplications_roads_and_lanes") linecolor = ccColor::Rgb(173, 115, 173);
+				else if (csvFileName == "FM_Firm") linecolor = ccColor::Rgb(170, 255, 0);
+				else if (csvFileName == "ID_Island") linecolor = ccColor::Rgb(150, 220, 255);
+				else if (csvFileName == "PC_Pedestrian_crossing") linecolor = ccColor::Rgb(0, 255, 127);
+				else if (csvFileName == "PV_Sidewalk") linecolor = ccColor::Rgb(0, 170, 255);
+				else if (csvFileName == "RA_Rest_area") linecolor = ccColor::Rgb(0, 85, 255);
+				else if (csvFileName == "RG_Road_marking_area") linecolor = ccColor::Rgb(255, 170, 255);
+				else if (csvFileName == "SH_Shoulder") linecolor = ccColor::Rgb(170, 170, 255);
+				else if (csvFileName == "SL_Slope") linecolor = ccColor::Rgb(141, 212, 123);
+				else if (csvFileName == "TN_Tunnel") linecolor = ccColor::Rgb(212, 160, 188);
+				else if (csvFileName == "UP_Underpass") linecolor = ccColor::Rgb(255, 204, 153);
+				else if (csvFileName == "AC_Access") linecolor = ccColor::Rgb(255,255,0);
+				else if (csvFileName == "EP_Extra_paved_area") linecolor = ccColor::Rgb(255,204,153);
+				else if (csvFileName == "DS_Downspout") linecolor = ccColor::Rgb(255,0,0);
+				else if (csvFileName == "HP_Horizontal_reflector_point") linecolor = ccColor::Rgb(0,255,255);
+				else if (csvFileName == "VS_Vertical_Signs") linecolor = ccColor::Rgb(0,255,0);
+				else if (csvFileName == "IS_Intersections") linecolor = ccColor::Rgb(255,0,255);
+				else if (csvFileName == "LG_Traffic_lighting") linecolor = ccColor::Rgb(127,127,127);
+				else if (csvFileName == "OP_Overpass") linecolor = ccColor::Rgb(255,0,127);
+				else if (csvFileName == "RC_Railway_crossing") linecolor = ccColor::Rgb(153,153,0);
+				else if (csvFileName == "RD_Roundabout") linecolor = ccColor::Rgb(170,0,255);
+				else if (csvFileName == "RP_Road_marking_point") linecolor = ccColor::Rgb(255,85,127);
+				else if (csvFileName == "SS_Sign_support") linecolor = ccColor::Rgb(173, 115, 173);
+				else if (csvFileName == "TC_Traffic_calming_elements") linecolor = ccColor::Rgb(170,255,0);
+				else if (csvFileName == "VM_Variable_message_panel") linecolor = ccColor::Rgb(150,220,255);
+				else if (csvFileName == "VL_Vertical_reflector") linecolor = ccColor::Rgb(0,0,255);
+				
+				QLabel* colorLabel = new QLabel(&CSVLoad);
+				colorLabel->setFixedSize(10, 10);
+				colorLabel->setStyleSheet(QString("background-color: rgb(%1, %2, %3); border: 1px solid black;")
+					.arg(linecolor.r).arg(linecolor.g).arg(linecolor.b));
+				gridLayout->addWidget(colorLabel, currentRow, 1, Qt::AlignCenter);
+
+				// Width combo
+				QComboBox* widthCombo = new QComboBox(&CSVLoad);
+				widthCombo->addItem("Default");
+				for (int i = 1; i <= 16; ++i)
+					widthCombo->addItem(QString::number(i));
+				gridLayout->addWidget(widthCombo, currentRow, 2, Qt::AlignCenter);
+
+				// Restore width from settings.ini
+				QString savedWidth = initSettings.value(csvFileName + "/Width", "Default").toString();
+				int index = widthCombo->findText(savedWidth);
+				if (index != -1)
+					widthCombo->setCurrentIndex(index);
+
+				// Visible checkbox
+				QCheckBox* visibleCheckbox = new QCheckBox(&CSVLoad);
+				bool savedVisible = initSettings.value(csvFileName + "/Visible", true).toBool();
+				visibleCheckbox->setChecked(savedVisible);
+				gridLayout->addWidget(visibleCheckbox, currentRow, 3, Qt::AlignCenter);
+
+				bool savedLasVis = initSettings.value("Global/LasVisibility", true).toBool();
+				Ui_CSVLoad.laschkbx->setChecked(savedLasVis);
+
+				// --- your connects for width & visibility (same as before) ---
+				QString assetName = csvFileName;
+
+				connect(widthCombo, &QComboBox::currentTextChanged, this,
+					[this, assetName, assetToFolder](const QString& selectcode)
+					{
+						if (selectcode == "Default") return;
+
+						bool ok = false;
+						int sizeOrWidth = selectcode.toInt(&ok);
+						if (!ok) return;
+
+						QString folderName = assetToFolder.value(assetName);
+						if (folderName.isEmpty())
+						{
+							ccLog::Warning(QString("No folder mapping for asset %1").arg(assetName));
+							return;
+						}
+
+						ccHObject* dbRoot = MainWindow::TheInstance()->dbRootObject();
+						if (!dbRoot) return;
+
+						// Re-find the target every time
+						ccHObject* target = findFolderByName(dbRoot, folderName);
+						if (!target)
+						{
+							ccLog::Warning(QString("Entity/Folder %1 not found").arg(folderName));
+							return;
+						}
+
+						auto applySize = [&](ccHObject* entity)
+							{
+								if (!entity) return;
+
+
+								if (entity->isA(CC_TYPES::POINT_CLOUD))
+								{
+									ccLog::Print("Entered point 1111111111111111111111111111");
+									ccPointCloud* cloud = static_cast<ccPointCloud*>(entity);
+									cloud->setPointSize(static_cast<unsigned>(sizeOrWidth));
+									ccLog::Print(QString("Updated point size for %1 to %2")
+										.arg(entity->getName())
+										.arg(sizeOrWidth));
+								}
+								else if (entity->isA(CC_TYPES::POLY_LINE))
+								{
+									static_cast<ccPolyline*>(entity)->setWidth(static_cast<PointCoordinateType>(sizeOrWidth));
+								}
+								else
+								{
+									ccLog::Print("Entered point 2222222222222222222222222222222");
+									ccLog::Print(QString("Entity type %1 ").arg(entity->getName()));
+								}
+
+								if (!entity->getDisplay())
+									entity->setDisplay(getActiveGLWindow());
+								entity->prepareDisplayForRefresh_recursive();
+							};
+
+						if (target->getChildrenNumber() > 0)
+						{
+							for (unsigned i = 0; i < target->getChildrenNumber(); ++i)
+								applySize(target->getChild(i));
+						}
+						else
+						{
+							applySize(target);
+						}
+
+						if (auto* win = getActiveGLWindow())
+							win->redraw();
+					});
+
+
+
+				// Visible checkbox
+				/*QCheckBox* visibleCheckbox = new QCheckBox(&CSVLoad);
+				visibleCheckbox->setChecked(false);
+				gridLayout->addWidget(visibleCheckbox, currentRow, 3, Qt::AlignCenter);*/
+
+				connect(visibleCheckbox, &QCheckBox::toggled, this,
+					[this, assetName, assetToFolder](bool checked)
+					{
+						QString folderName = assetToFolder.value(assetName);
+						if (folderName.isEmpty())
+						{
+							ccLog::Warning(QString("No folder mapping for asset %1").arg(assetName));
+							return;
+						}
+
+						ccHObject* dbRoot = MainWindow::TheInstance()->dbRootObject();
+						if (!dbRoot) return;
+
+						ccHObject* folder = findFolderByName(dbRoot, folderName);
+						if (!folder)
+						{
+							ccLog::Warning(QString("Folder %1 not found").arg(folderName));
+							return;
+						}
+
+
+						auto applyvisible = [&](ccHObject* entity)
+							{
+								ccLog::Print("Entered point 333333333333333333333333");
+								if (!entity) return;
+								entity->setVisible(checked);
+								entity->setEnabled(checked);
+
+								if (!entity->getDisplay())
+									entity->setDisplay(getActiveGLWindow());
+								entity->prepareDisplayForRefresh_recursive();
+							};
+
+						if (folder->getChildrenNumber() > 0)
+						{
+							for (unsigned i = 0; i < folder->getChildrenNumber(); ++i)
+								applyvisible(folder->getChild(i));
+						}
+						else
+						{
+							applyvisible(folder);
+						}
+
+
+						if (auto* win = getActiveGLWindow())
+							win->redraw();
+					});
+
+
+				++currentRow;
+			}
+		}
+	}
+
+	QObject::connect(Ui_CSVLoad.okbutton, &QPushButton::clicked, [=, &CSVLoad]() {
+		ccLog::Print("Entered into csvload ok button");
+
+		QString settingsFile = QDir(CsvLoad_Path).filePath("settings.ini");
+		ccLog::Print(QString("Saving settings to: %1").arg(settingsFile));
+
+		QSettings initSettings(settingsFile, QSettings::IniFormat);
+
+		for (int row = 1; row < gridLayout->rowCount(); ++row)
+		{
+			QLabel* nameLabel = qobject_cast<QLabel*>(gridLayout->itemAtPosition(row, 0)->widget());
+			QLabel* colorLabel = qobject_cast<QLabel*>(gridLayout->itemAtPosition(row, 1)->widget());
+			QComboBox* widthCombo = qobject_cast<QComboBox*>(gridLayout->itemAtPosition(row, 2)->widget());
+			QCheckBox* visibleCheckbox = qobject_cast<QCheckBox*>(gridLayout->itemAtPosition(row, 3)->widget());
+
+			if (!nameLabel)
+				continue;
+
+			QString assetName = nameLabel->text();
+
+			// Width
+			int widthValue = (widthCombo && widthCombo->currentIndex() > 0)
+				? widthCombo->currentText().toInt() : 0;
+			initSettings.setValue(assetName + "/Width", widthValue);
+
+			// Visible flag
+			initSettings.setValue(assetName + "/Visible", visibleCheckbox && visibleCheckbox->isChecked());
+
+			// Color
+			if (colorLabel) {
+				QColor color = colorLabel->palette().color(QPalette::Window);
+
+				// Extract RGB
+				int r = color.red();
+				int g = color.green();
+				int b = color.blue();
+
+				// Print RGB
+				ccLog::Print(QString("Color for %1: RGB(%2,%3,%4)")
+					.arg(assetName)
+					.arg(r)
+					.arg(g)
+					.arg(b));
+
+				// Save both RGB and HEX
+				initSettings.setValue(assetName + "/ColorRGB", QString("RGB(%1,%2,%3)").arg(r).arg(g).arg(b));
+				//initSettings.setValue(assetName + "/Color", color.name()); // HEX
+			}
+		}
+
+		if (Ui_CSVLoad.laschkbx)
+		{
+			bool lasVisible = Ui_CSVLoad.laschkbx->isChecked();
+			initSettings.setValue("Global/LasVisibility", lasVisible);
+			ccLog::Print(QString("Las Visibility saved as: %1").arg(lasVisible));
+		}
+
+
+		// Close the CSV load dialog
+		CSVLoad.close();
+		});
+
+	QObject::connect(Ui_CSVLoad.cancelbutton, &QPushButton::clicked, &CSVLoad, &QDialog::reject);
+
+	connect(Ui_CSVLoad.laschkbx, &QCheckBox::toggled, this,
+		[this](bool checked)
+		{
+			ccLog::Print(QString("LAS checkbox toggled → %1")
+				.arg(checked ? "enabling" : "disabling"));
+
+			ccDBRoot* dbRoot = MainWindow::TheInstance()->db();
+			if (!dbRoot)
+			{
+				ccLog::Error("DBRoot is null!");
+				return;
+			}
+
+			ccHObject* dbRootObj = dbRoot->getRootEntity();
+			if (!dbRootObj)
+			{
+				ccLog::Error("DB Root object is null!");
+				return;
+			}
+
+			const int topLevelCount = dbRootObj->getChildrenNumber();
+			for (int i = 0; i < topLevelCount; ++i)
+			{
+				ccHObject* entity = dbRootObj->getChild(i);
+				if (!entity)
+					continue;
+
+				ccHObject::Container all;
+				collectDescendants(entity, all);
+				all.push_back(entity); // include top-level entity
+
+				for (ccHObject* obj : all)
+				{
+					if (obj && obj->isA(CC_TYPES::POINT_CLOUD))
+					{
+						QString name = obj->getName();
+						if (name.endsWith(".las", Qt::CaseInsensitive))
+						{
+							obj->setVisible(checked); // toggle by checkbox state
+							ccLog::Print(QString("%1: %2")
+								.arg(checked ? "Enabled" : "Disabled")
+								.arg(name));
+
+							if (!obj->getDisplay())
+								obj->setDisplay(getActiveGLWindow());
+
+							obj->prepareDisplayForRefresh_recursive();
+						}
+					}
+				}
+			}
+
+			if (auto* win = getActiveGLWindow())
+				win->redraw();
+		});
+
+
+
+	CSVLoad.exec();
+}
+
+void MainWindow::doOpen_workspace()
+{
+	ccLog::Print("open_workspace");
+
+	QString file_path = QFileDialog::getOpenFileName(this, "Select .wor file", "", "Wor Files (*.wor);;All Files (*)");
+	if (file_path.isEmpty()) {
+		ccLog::Print("No .wor file selected.");
+		return;
+	}
+
+	QFile file(file_path);
+	if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+		ccLog::Error("Failed to open the .wor file.");
+		return;
+	}
+
+	QTextStream in(&file);
+	QStringList lasFiles, shpFiles, csvFiles;
+	QString dataFolder;
+
+	ccGLWindow* win_View_1 = nullptr;
+	MainWindow* main = MainWindow::TheInstance();
+	if (!main) {
+		ccLog::Error("MainWindow instance is null!");
+		return;
+	}
+
+	// Check for existing views
+	bool view2Exists = false;
+	bool view3Exists = false;
+	std::vector<ccGLWindowInterface*> glWindows;
+	main->GetGLWindows(glWindows);
+	for (ccGLWindowInterface* win : glWindows) {
+		if (win) {
+			if (win->getUniqueID() == 1) {
+				win_View_1 = dynamic_cast<ccGLWindow*>(win);
+			}
+			else if (win->getUniqueID() == 2) {
+				view2Exists = true;
+			}
+			else if (win->getUniqueID() == 3) {
+				view3Exists = true;
+			}
+		}
+	}
+
+	if (!view2Exists) main->new3DView();
+	if (!view3Exists) main->new3DView();
+
+	main->m_mdiArea->tileSubWindows();
+
+	// Force View 1 to be active
+	glWindows.clear();
+	main->GetGLWindows(glWindows);
+	for (ccGLWindowInterface* win : glWindows)
+	{
+		if (win && win->getUniqueID() == 1)
+		{
+			win_View_1 = dynamic_cast<ccGLWindow*>(win);
+			QWidget* winWidget = dynamic_cast<QWidget*>(win_View_1);
+			if (winWidget)
+			{
+				// Find its subwindow and activate it
+				QMdiSubWindow* mdiSubWin = main->m_mdiArea->subWindowList().first(); // fallback
+				for (QMdiSubWindow* subWin : main->m_mdiArea->subWindowList())
+				{
+					if (subWin->widget() == winWidget)
+					{
+						mdiSubWin = subWin;
+						break;
+					}
+				}
+
+				mdiSubWin->show();
+				mdiSubWin->raise();
+				main->m_mdiArea->setActiveSubWindow(mdiSubWin);  // 🚨 critical!
+				break;
+			}
+		}
+	}
+
+	// Parse .wor file
+	while (!in.atEnd())
+	{
+		QString line = in.readLine().trimmed();
+		if (line.contains("lasFilePath"))
+		{
+			QStringList paths = line.section(":", 1).trimmed().split(";", Qt::SkipEmptyParts);
+			for (QString path : paths)
+			{
+				path = path.trimmed();
+				if (QFile::exists(path))
+				{
+					lasFiles << path;
+					ccLog::Print("LAS: " + path);
+				}
+				else
+				{
+					ccLog::Warning("LAS file not found: " + path);
+				}
+			}
+		}
+		else if (line.contains("TrajectoryPath") || line.contains(".csv"))
+		{
+			QString path = line.section(":", 1).trimmed();
+			if (QFile::exists(path))
+			{
+				csvFiles << path;
+				Trajectory_Path = path;
+				ccLog::Print("CSV: " + path);
+			}
+			else
+			{
+				ccLog::Warning("CSV file not found: " + path);
+			}
+		}
+		else if (line.contains("NetworkPath") || line.contains(".shp"))
+		{
+			QString path = line.section(":", 1).trimmed();
+			if (QFile::exists(path))
+			{
+				shpFiles << path;
+				ccLog::Print("SHP: " + path);
+			}
+			else
+			{
+				ccLog::Warning("SHP file not found: " + path);
+			}
+		}
+		else if (line.contains("ImageFolderPath"))
+		{
+			QString path = line.section(":", 1).trimmed();
+			Image_Folder_Path = path;
+		}
+		else if (line.contains("DataFilePath"))
+		{
+			dataFolder = line.section(":", 1).trimmed();
+			Data_Path = dataFolder;
+
+		}
+	}
+	file.close();
+
+	ccLog::Print(QString("Found %1 LAS files, %2 SHP files, %3 CSV files.")
+		.arg(lasFiles.size()).arg(shpFiles.size()).arg(csvFiles.size()));
+
+	// Use consistent global shift for all files
+	CCVector3d loadCoordinatesShift(GScaleX, GScaleY, GScaleZ);
+	bool loadCoordinatesTransEnabled = false;
+
+	FileIOFilter::LoadParameters loadParams;
+	loadParams.alwaysDisplayLoadDialog = true;
+	loadParams.shiftHandlingMode = ccGlobalShiftManager::DIALOG_IF_NECESSARY;
+	loadParams._coordinatesShift = &loadCoordinatesShift;
+	loadParams._coordinatesShiftEnabled = &loadCoordinatesTransEnabled;
+	loadParams.parentWidget = this;
+
+	// Load LAS and SHP files
+	QStringList allFiles = lasFiles + csvFiles + shpFiles;
+	if (!allFiles.isEmpty())
+	{
+		for (const QString& filepath : allFiles)
+		{
+			CC_FILE_ERROR result = CC_FERR_NO_ERROR;
+			ccHObject* loaded = FileIOFilter::LoadFromFile(filepath, loadParams, result);
+
+			if (!loaded || result != CC_FERR_NO_ERROR)
+			{
+				ccLog::Error(QString("Failed to load file: %1").arg(filepath));
+				continue;
+			}
+
+			main->addToDB(loaded);
+
+			// Now ensure that the object is displayed in the correct window
+			if (win_View_1)
+			{
+				ccLog::Print("win_view 1 found");
+
+				// Display the object recursively in the window (i.e., all its children too)
+				loaded->setDisplay_recursive(win_View_1);
+
+				// Redraw the window to ensure the display is updated with the new object
+				win_View_1->redraw();
+
+				// Optionally: refresh the window to immediately update the view
+				win_View_1->refresh();
+
+				win_View_1->update();
+			}
+			else
+			{
+				ccLog::Print("win_view 1 is not found");
+			}
+
+		}
+
+		// Print global shift only once (after loading the first file)
+		if (loadCoordinatesTransEnabled)
+		{
+			GScaleX = loadCoordinatesShift.x;
+			GScaleY = loadCoordinatesShift.y;
+			GScaleZ = loadCoordinatesShift.z;
+
+			ccLog::Print(QString("Applied Global Shift: [%1, %2, %3]")
+				.arg(loadCoordinatesShift.x, 0, 'f', 8)
+				.arg(loadCoordinatesShift.y, 0, 'f', 8)
+				.arg(loadCoordinatesShift.z, 0, 'f', 8));
+		}
+
+		//main->m_mdiArea->tileSubWindows();
+	}
+	else
+	{
+		ccLog::Print("No LAS or SHP files to load.");
+	}
+
+	// Save Image folder path if available
+	if (!Image_Folder_Path.isEmpty())
+	{
+		QFile imagePath("C:/Required/ImagePath.txt");
+		if (imagePath.open(QIODevice::WriteOnly | QIODevice::Text)) {
+			QTextStream out(&imagePath);
+			out << Image_Folder_Path;
+		}
+		else {
+			ccLog::Error("Failed to write to ImagePath.txt.");
+		}
+	}
+
+	// Save Data folder path if available
+	if (!dataFolder.isEmpty())
+	{
+		// Define the path to the 'CC_POINTS' folder
+		QDir pointsDir(dataFolder + "/CC_POINTS");
+
+		// Get the list of CSV files in the CC_POINTS folder
+		QStringList csvFiles = pointsDir.entryList(QStringList() << "*.csv", QDir::Files);
+
+		// Check if there are CSV files
+		if (csvFiles.isEmpty())
+		{
+			ccLog::Print("[WARNING] No CSV files found in CC_POINTS.");
+		}
+		else
+		{
+			ccLog::Print("CSV files found in CC_POINTS.");
+			// Iterate through each CSV file in the CC_POINTS folder
+			for (const QString& csvFile : csvFiles)
+			{
+				QString filePath = pointsDir.filePath(csvFile);
+				std::string filename = filePath.toStdString();
+				std::ifstream file(filename);
+
+				if (!file.is_open())
+				{
+					ccLog::Print(QString("[ERROR] Failed to open file: %1").arg(filePath).toStdString().c_str());
+					continue;
+				}
+
+				// Determine color based on filename
+				QString CSvfileName;
+				ccColor::Rgb sphereColor;
+				bool isVerticalSigns = false;
+
+				if (filename.find("AC_Access") != std::string::npos)
+				{
+					CSvfileName = "AC_Access";
+					sphereColor = ccColor::Rgb(255, 255, 0);
+				}
+				else if (filename.find("DS_Downspout") != std::string::npos)
+				{
+					CSvfileName = "DS_Downspout";
+					sphereColor = ccColor::Rgb(255, 0, 0);
+				}
+				else if (filename.find("EP_Extra_paved_area") != std::string::npos)
+				{
+					CSvfileName = "EP_Extra_paved_area";
+					sphereColor = ccColor::Rgb(255, 204, 153);
+				}
+				else if (filename.find("HP_Horizontal_reflector_point") != std::string::npos)
+				{
+					CSvfileName = "HP_Horizontal_reflector_point";
+					sphereColor = ccColor::Rgb(0, 255, 255);
+				}
+				else if (filename.find("IS_Intersections") != std::string::npos)
+				{
+					CSvfileName = "IS_Intersections";
+					sphereColor = ccColor::Rgb(255, 0, 255);
+				}
+				else if (filename.find("LG_Traffic_lighting") != std::string::npos)
+				{
+					CSvfileName = "LG_Traffic_lighting";
+					sphereColor = ccColor::Rgb(127, 127, 127);
+				}
+				else if (filename.find("MS_Milestones") != std::string::npos)
+				{
+					CSvfileName = "MS_Milestones";
+					sphereColor = ccColor::Rgb(255, 127, 0);
+				}
+				else if (filename.find("VS_Vertical_Signs") != std::string::npos)
+				{
+					CSvfileName = "VS_Vertical_Signs";
+					sphereColor = ccColor::Rgb(255, 255, 255);
+					isVerticalSigns = true;
+				}
+				else if (filename.find("RC_Railway_crossing") != std::string::npos)
+				{
+					CSvfileName = "RC_Railway_crossing";
+					sphereColor = ccColor::Rgb(153, 153, 0);
+				}
+				else if (filename.find("RD_Roundabout") != std::string::npos)
+				{
+					CSvfileName = "RD_Roundabout";
+					sphereColor = ccColor::Rgb(170, 0, 255);
+				}
+				else if (filename.find("LK_Links") != std::string::npos)
+				{
+					CSvfileName = "LK_Links";
+					sphereColor = ccColor::Rgb(255, 187, 252);
+				}
+				else if (filename.find("OP_Overpass") != std::string::npos)
+				{
+					CSvfileName = "OP_Overpass";
+					sphereColor = ccColor::Rgb(255, 0, 127);
+				}
+				else if (filename.find("VL_Vertical_reflector") != std::string::npos)
+				{
+					CSvfileName = "VL_Vertical_reflector";
+					sphereColor = ccColor::Rgb(0, 0, 255);
+				}
+				else if (filename.find("RP_Road_marking_point") != std::string::npos)
+				{
+					CSvfileName = "RP_Road_marking_point";
+					sphereColor = ccColor::Rgb(255, 85, 127);
+				}
+				else if (filename.find("SS_Sign_support") != std::string::npos)
+				{
+					CSvfileName = "SS_Sign_support";
+					sphereColor = ccColor::Rgb(173, 115, 173);
+				}
+				else if (filename.find("TC_Traffic_calming_elements") != std::string::npos)
+				{
+					CSvfileName = "TC_Traffic_calming_elements";
+					sphereColor = ccColor::Rgb(170, 255, 0);
+				}
+				else if (filename.find("TL_Traffic_lights") != std::string::npos)
+				{
+					CSvfileName = "TL_Traffic_lights";
+					sphereColor = ccColor::Rgb(255, 190, 127);
+				}
+				else if (filename.find("VM_Variable_message_panel") != std::string::npos)
+				{
+					CSvfileName = "VM_Variable_message_panel";
+					sphereColor = ccColor::Rgb(150, 220, 255);
+				}
+
+				// Read coordinates from the file
+				std::vector<std::tuple<double, double, double>> coordinates;
+				std::vector<ccColor::Rgb> colorList;
+
+				std::string line;
+				int lineNumber = 0;
+
+				while (std::getline(file, line))
+				{
+					++lineNumber;
+					std::stringstream ss(line);
+					std::vector<std::string> cells;
+					std::string cell;
+
+					// Split by semicolon
+					while (std::getline(ss, cell, ';'))
+					{
+						cells.push_back(QString::fromStdString(cell).trimmed().toStdString());
+					}
+
+					if (cells.empty())
+						continue;
+
+					std::string lastColumn = cells.back();
+
+					// Split last column by comma
+					std::stringstream coordStream(lastColumn);
+					std::string coordPart;
+					std::vector<std::string> xyz;
+
+					while (std::getline(coordStream, coordPart, ','))
+					{
+						xyz.push_back(QString::fromStdString(coordPart).trimmed().toStdString());
+					}
+
+					if (xyz.size() != 3)
+					{
+						ccLog::Print(QString("[WARNING] Invalid coordinate triplet at line %1: %2")
+							.arg(lineNumber)
+							.arg(QString::fromStdString(lastColumn)));
+						continue;
+					}
+
+					try
+					{
+						double x = std::stod(xyz[0]);
+						double y = std::stod(xyz[1]);
+						double z = std::stod(xyz[2]);
+						coordinates.emplace_back(x, y, z);
+
+						if (isVerticalSigns && cells.size() > 2 && !cells[2].empty())
+						{
+							// Magenta color if column 1 is not empty
+							colorList.push_back(ccColor::Rgb(0, 255, 0));
+						}
+						else
+						{
+							colorList.push_back(sphereColor);
+						}
+					}
+					catch (const std::exception& e)
+					{
+						ccLog::Print(QString("[ERROR] Failed to parse coordinates at line %1: %2")
+							.arg(lineNumber)
+							.arg(e.what()));
+					}
+				}
+
+				file.close();
+				ccLog::Print(QString("[INFO] Successfully loaded %1 points from CSV").arg(coordinates.size()).toStdString().c_str());
+
+				// Create point Cloud_reference
+				ccPointCloud* Cloud_reference = new ccPointCloud();
+				Cloud_reference->setName(CSvfileName);
+				Cloud_reference->setGlobalShift(loadCoordinatesShift);
+
+				if (!Cloud_reference->reserve(static_cast<unsigned>(coordinates.size())))
+				{
+					ccLog::Print("[ERROR] Failed to reserve memory for point Cloud_reference.");
+					delete Cloud_reference;
+					continue;
+				}
+				Cloud_reference->showColors(true);
+
+				// Add points to the cloud
+				for (const auto& coord : coordinates)
+				{
+					double x, y, z;
+					std::tie(x, y, z) = coord;
+
+					CCVector3 shiftedCoord(static_cast<PointCoordinateType>(x + loadCoordinatesShift.x),
+						static_cast<PointCoordinateType>(y + loadCoordinatesShift.y),
+						static_cast<PointCoordinateType>(z + loadCoordinatesShift.z));
+
+					Cloud_reference->addPoint(shiftedCoord);
+				}
+
+				// Reserve RGB table and add colors
+				if (!Cloud_reference->reserveTheRGBTable())
+				{
+					ccLog::Print("[ERROR] Failed to reserve RGB table.");
+					delete Cloud_reference;
+					continue;
+				}
+
+				for (unsigned i = 0; i < colorList.size(); ++i)
+				{
+					Cloud_reference->addColor(colorList[i]);
+				}
+
+				Cloud_reference->setPointSize(14);
+
+				if (Cloud_reference->size() == 0)
+				{
+					ccLog::Print("[WARNING] Point Cloud_reference is empty. No points were added.");
+					delete Cloud_reference;
+					continue;
+				}
+
+				// Add cloud to DB
+				MainWindow::TheInstance()->addToDB(Cloud_reference);
+				win_View_1->addToOwnDB(Cloud_reference, false);
+
+				if (Cloud_reference->getName() == "AC_Access")
+				{
+					intersectionCloud31 = Cloud_reference;
+				}
+				else if (Cloud_reference->getName() == "DS_Downspout")
+				{
+					intersectionCloud51 = Cloud_reference;
+				}
+				else if (Cloud_reference->getName() == "EP_Extra_paved_area")
+				{
+					intersectionCloud41 = Cloud_reference;
+				}
+				else if (Cloud_reference->getName() == "HP_Horizontal_reflector_point")
+				{
+					intersectionCloud61 = Cloud_reference;
+				}
+				else if (Cloud_reference->getName() == "IS_Intersections")
+				{
+					intersectionCloud81 = Cloud_reference;
+				}
+				else if (Cloud_reference->getName() == "LT_Lighting")
+				{
+					intersectionCloud91 = Cloud_reference;
+				}
+				else if (Cloud_reference->getName() == "MS_Milestones")
+				{
+					intersectionCloud21 = Cloud_reference;
+				}
+				else if (Cloud_reference->getName() == "VS_Vertical_Signs")
+				{
+					intersectionCloud71 = Cloud_reference;
+				}
+				else if (Cloud_reference->getName() == "RC_Railway_crossing")
+				{
+					intersectionCloud121 = Cloud_reference;
+				}
+				else if (Cloud_reference->getName() == "RD_Roundabout")
+				{
+					intersectionCloud131 = Cloud_reference;
+				}
+				else if (Cloud_reference->getName() == "LK_Links")
+				{
+					intersectionCloud101 = Cloud_reference;
+				}
+				else if (Cloud_reference->getName() == "OP_Overpass")
+				{
+					intersectionCloud111 = Cloud_reference;
+				}
+				else if (Cloud_reference->getName() == "VL_Vertical_reflector")
+				{
+					intersectionCloud11 = Cloud_reference;
+				}
+				else if (Cloud_reference->getName() == "RP_Road_marking_point")
+				{
+					intersectionCloud141 = Cloud_reference;
+				}
+				else if (Cloud_reference->getName() == "SS_Sign_support")
+				{
+					intersectionCloud151 = Cloud_reference;
+				}
+				else if (Cloud_reference->getName() == "TC_Traffic_calming_elements")
+				{
+					intersectionCloud161 = Cloud_reference;
+				}
+				else if (Cloud_reference->getName() == "TL_Traffic_lights")
+				{
+					intersectionCloud171 = Cloud_reference;
+				}
+				else if (Cloud_reference->getName() == "VM_Variable_message_panel")
+				{
+					intersectionCloud181 = Cloud_reference;
+				}
+
+				// Redraw and refresh the window
+				if (win_View_1)
+				{
+					win_View_1->redraw();
+					win_View_1->refresh();
+				}
+			}
+		}
+
+		//QString linesDirPath = dataFolder + "/CC_LINES/Csv Files";
+		//ccLog::Print(QString("[DEBUG] Looking for line CSVs in path: %1").arg(linesDirPath));
+		//QDir LinesDir(linesDirPath);
+		//if (!LinesDir.exists())
+		//{
+		//	ccLog::Print(QString("[ERROR] Directory does not exist: %1").arg(linesDirPath));
+		//}
+
+		//QStringList LinecsvFiles = LinesDir.entryList(QStringList() << "*.csv", QDir::Files);
+
+		//// Check if there are CSV files
+		//if (LinecsvFiles.isEmpty())
+		//{
+		//	ccLog::Print("[WARNING] No CSV files found in CC_POINTS.");
+		//}
+		//else
+		//{
+		//	ccLog::Print(QString("[DEBUG] Found %1 CSV files.").arg(LinecsvFiles.size()));
+		//	if (!win_View_1)
+		//	{
+		//		ccLog::Error("win_View_1 is null!");
+		//	}
+
+		//	// Process each CSV file
+		//	for (const QString& csvFileName : LinecsvFiles)
+		//	{
+		//		ccLog::Print("process line csv filessssssssssssssss.");
+
+		//		QString filePath = LinesDir.filePath(csvFileName);
+		//		std::string filename = filePath.toStdString();
+		//		std::ifstream file(filename);
+
+		//		if (!file.is_open())
+		//		{
+		//			ccLog::Print(QString("[ERROR] Failed to open file: %1").arg(filePath).toStdString().c_str());
+		//			continue;
+		//		}
+
+		//		// Determine sphere color based on filename
+		//		QString CSvfileName;
+		//		ccColor::Rgb linecolor;
+		//		;
+		//		if (csvFileName.contains("CU_Curb"))
+		//		{
+		//			linecolor = ccColor::green;
+		//			CSvfileName = "bCurb";
+		//		}
+		//		else if (csvFileName.contains("GD_Guardrails"))
+		//		{
+		//			linecolor = ccColor::yellow;
+		//			CSvfileName = "bGuardrails_1";
+		//		}
+		//		else if (csvFileName.contains("GT_Gutter"))
+		//		{
+		//			linecolor = ccColor::magenta;
+		//			CSvfileName = "bGutter";
+		//		}
+		//		else if (csvFileName.contains("HR_Horizontal_reflector"))
+		//		{
+		//			linecolor = ccColor::blue;
+		//			CSvfileName = "bHorizontal_reflector";
+		//		}
+		//		else if (csvFileName.contains("LE_Beak_lines"))
+		//		{
+		//			linecolor = ccColor::cyan;
+		//			CSvfileName = "bBeak_lines";
+		//		}
+		//		//else if (csvFileName.contains("ME_Mesh"))
+		//		//{
+		//		//	/*linecolor = ccColor::orange;
+		//		//	CSvfileName = "bMesh";*/
+		//		//}
+		//		else if (csvFileName.contains("NB_Noise_barrier"))
+		//		{
+		//			linecolor = ccColor::darkGrey;
+		//			CSvfileName = "bNoise_barrier";
+		//		}
+		//		else if (csvFileName.contains("PT_Parapet"))
+		//		{
+		//			linecolor = ccColor::red;
+		//			CSvfileName = "bParapet";
+		//		}
+		//		else if (csvFileName.contains("RL_Railing"))
+		//		{
+		//			linecolor = ccColor::Rgb(255, 187, 252);
+		//			CSvfileName = "bRailing";
+		//		}
+		//		else if (csvFileName.contains("RM_Road_Marking_Lines"))
+		//		{
+		//			linecolor = ccColor::Rgb(255, 0, 127);
+		//			CSvfileName = "bRoad_Marking_Lines";
+		//		}
+		//		else if (csvFileName.contains("WA_Wall"))
+		//		{
+		//			linecolor = ccColor::Rgb(153, 153, 0);
+		//			CSvfileName = "bWall";
+		//		}
+		//		else if (csvFileName.contains("Reference_Edge_Lines"))
+		//		{
+		//			linecolor = ccColor::orange;
+		//			CSvfileName = "bEdge";
+		//		}
+		//		else
+		//			linecolor = ccColor::white;
+
+
+		//		// Define the global shift
+		//		CCVector3d globalShift(loadCoordinatesShift.x, loadCoordinatesShift.y, loadCoordinatesShift.z); // Adjust as needed
+		//		ccLog::Print(QString("Global Scale X: %1, Y: %2, Z: %3")
+		//			.arg((QString::number(loadCoordinatesShift.x, 'f', 3)))
+		//			.arg((QString::number(loadCoordinatesShift.y, 'f', 3)))
+		//			.arg((QString::number(loadCoordinatesShift.z, 'f', 3))));
+
+		//		// Vector to store rows from CSV
+		//		std::vector<std::tuple<QString, std::vector<CCVector3>>> polylineData;
+		//		std::vector<std::tuple<QString, std::vector<CCVector3>>> guardrailData;
+		//		std::string line;
+
+		//		QString currentFileName = QFileInfo(filePath).baseName();
+
+		//		while (std::getline(file, line))
+		//		{
+		//			std::stringstream ss(line);
+		//			std::vector<std::string> cells;
+		//			std::string cell;
+
+		//			// Split the line by commas to get each cell
+		//			while (std::getline(ss, cell, ';'))
+		//				cells.push_back(cell);
+
+		//			// Ensure the line has at least one column with LINESTRINGZ data
+		//			if (cells.size() < 2)
+		//			{
+		//				ccLog::Print("[ERROR] Line does not contain expected data: %s", line.c_str());
+		//				continue;
+		//			}
+
+		//			try
+		//			{
+		//				// Extract the LINESTRINGZ data from the second-to-last column
+		//				std::string lineString = cells[cells.size() - 1];
+		//				ccLog::Print("Extracted LINESTRINGZ: %s", lineString.c_str());
+
+		//				// Regex to capture coordinates
+		//				std::smatch lineStringMatch;
+		//				std::regex lineStringRegex(R"(LINESTRINGZ\((.*)\))");
+		//				if (std::regex_search(lineString, lineStringMatch, lineStringRegex) && lineStringMatch.size() > 1)
+		//				{
+		//					std::string coordinates = lineStringMatch[1].str();
+		//					std::regex coordRegex(R"(\s*([\d\.\-]+)\s+([\d\.\-]+)\s+([\d\.\-]+)\s*)");
+		//					std::smatch match;
+		//					std::vector<CCVector3> points;
+
+		//					// Iterator to search through all matches in the coordinates string
+		//					std::string::const_iterator searchStart(coordinates.cbegin());
+		//					while (std::regex_search(searchStart, coordinates.cend(), match, coordRegex))
+		//					{
+		//						double X = std::stod(match[1].str());
+		//						double Y = std::stod(match[2].str());
+		//						double Z = std::stod(match[3].str());
+
+		//						double x = X + loadCoordinatesShift.x;
+		//						double y = Y + loadCoordinatesShift.y;
+		//						double z = Z + loadCoordinatesShift.z;
+
+		//						//points.emplace_back(static_cast<float>(X), static_cast<float>(Y), static_cast<float>(Z));
+		//						points.emplace_back(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z));
+
+		//						/*points.emplace_back(
+		//							static_cast<float>(X - loadCoordinatesShift.x),
+		//							static_cast<float>(Y - loadCoordinatesShift.y),
+		//							static_cast<float>(Z - loadCoordinatesShift.z)
+		//						);*/
+
+		//						// Move searchStart to the next position
+		//						searchStart = match.suffix().first;
+		//					}
+
+		//					// Store polyline data
+		//					if (!points.empty())
+		//					{
+		//						QString polylineName = QString::fromStdString(cells[0]); // Use the first cell as the name
+		//						polylineData.emplace_back(polylineName, points);
+		//						QString lineStringZ = QString::fromStdString(lineStringMatch[1].str());
+		//						// NEW: Check if current file is "guardrail" and if 3rd column is not empty
+
+		//					}
+		//				}
+		//			}
+		//			catch (const std::exception& e)
+		//			{
+		//				ccLog::Print("[EXCEPTION] %s", e.what());
+		//			}
+		//		}
+
+		//		file.close();
+
+		//		// Debug print: check if any polylines were created
+		//		ccLog::Print("Number of polylines created: %zu", polylineData.size());
+		//		ccLog::Print("Number of guardrailData @@@@ created: %zu", guardrailData.size());
+
+		//		// Create polylines from the extracted coordinates
+		//		for (const auto& data : polylineData)
+		//		{
+		//			QString name;
+		//			std::vector<CCVector3> vertices;
+		//			std::tie(name, vertices) = data;
+
+		//			if (vertices.empty())
+		//			{
+		//				ccLog::Error("No vertices provided to create polyline.");
+		//				return;
+		//			}
+
+		//			ccPointCloud* polylineCloud = new ccPointCloud("PolylineVertices");
+
+		//			if (!polylineCloud->reserve(static_cast<unsigned>(vertices.size())))
+		//			{
+		//				ccLog::Error("Failed to allocate memory for polyline vertices.");
+		//				delete polylineCloud;
+		//				return;
+		//			}
+
+		//			polylineCloud->setGlobalShift(loadCoordinatesShift);
+		//			polylineCloud->setDisplay(win_View_1);
+
+		//			// Add vertices to the point cloud
+		//			for (const auto& vertex : vertices)
+		//			{
+		//				polylineCloud->addPoint(vertex);
+		//			}
+
+		//			// Step 2: Create the polyline and link it to the point cloud
+		//			ccPolyline* polyline = new ccPolyline(polylineCloud);
+		//			polyline->setDisplay(win_View_1);
+
+		//			if (!polyline->reserve(vertices.size()))
+		//			{
+		//				ccLog::Error("Failed to allocate memory for polyline indices.");
+		//				delete polyline;
+		//				delete polylineCloud;
+		//				return;
+		//			}
+
+		//			// Add indices to the polyline to link it with the vertices in the point cloud
+		//			for (unsigned i = 0; i < vertices.size(); ++i)
+		//			{
+		//				polyline->addPointIndex(i);
+		//			}
+
+		//			// Step 3: Set polyline properties
+		//			polyline->setName("Polyline");
+		//			polyline->setTempColor(linecolor);  // Set color
+		//			polyline->showColors(true);
+		//			polyline->set2DMode(false);
+		//			polyline->addChild(polylineCloud);
+		//			polyline->showVertices(true);
+		//			polyline->setVertexMarkerWidth(9);
+		//			polyline->setWidth(2); //'1' is equivalent to the default line size
+		//			polyline->setGlobalShift(loadCoordinatesShift);
+		//			polyline->setGlobalScale(1.0);
+		//			polyline->setDisplay(win_View_1);
+
+		//			if (polyline)
+		//			{
+		//				//// Get the polyline's bounding box center
+		//				CCVector3 polylineCenter = polyline->getOwnBB().getCenter();
+
+		//				double x = polylineCenter.x - loadCoordinatesShift.x;
+		//				double y = polylineCenter.y - loadCoordinatesShift.y;
+		//				double z = polylineCenter.z - loadCoordinatesShift.z;
+
+		//				// Create a unique key for the polyline
+		//				MainWindow_key = QString("%1_%2_%3")
+		//					.arg(QString::number(x, 'f', 4))
+		//					.arg(QString::number(y, 'f', 4))
+		//					.arg(QString::number(z, 'f', 4));
+
+		//				// Insert the polyline into the map with the key
+		//				main_m_polylinesMap.insert(MainWindow_key, polyline);
+		//				ccLog::Print(QString("Polyline inserted into the map with key: %1").arg(MainWindow_key));
+		//			}
+
+		//			CCVector3d globalShift = polyline->getGlobalShift();
+		//			double globalScale = polyline->getGlobalScale();
+
+		//			// Store key + LINESTRINGZ value in the same row
+		//			QStringList vertexListGlobal;
+		//			vertexListGlobal << MainWindow_key;
+
+		//			for (unsigned i = 0; i < polyline->size(); ++i)
+		//			{
+		//				const CCVector3* vertex = polyline->getPoint(i);
+
+		//				CCVector3 P = *vertex;
+		//				bool showAbsolute = true;
+		//				CCVector3d Pd = (showAbsolute ? polylineCloud->toGlobal3d(P) : CCVector3d(P.x, P.y, P.z));
+
+		//				double GpointX = Pd.x;
+		//				double GpointY = Pd.y;
+		//				double GpointZ = Pd.z;
+
+		//				vertexListGlobal << QString("%1 %2 %3").arg(QString::number(GpointX, 'f', 6)).arg(QString::number(GpointY, 'f', 6)).arg(QString::number(GpointZ, 'f', 6));
+		//			}
+
+		//			if (csvFileName.contains("CU_Curb"))
+		//			{
+		//				main_m_CU_Curb_list.append(vertexListGlobal);
+		//			}
+		//			else if (csvFileName.contains("GD_Guardrails"))
+		//			{
+		//				main_m_GD_Guardrails_list.append(vertexListGlobal);
+		//			}
+		//			else if (csvFileName.contains("GT_Gutter"))
+		//			{
+		//				main_m_GT_Gutter_list.append(vertexListGlobal);
+		//			}
+		//			else if (csvFileName.contains("HR_Horizontal_reflector"))
+		//			{
+		//				main_m_HR_Horizontal_reflector_list.append(vertexListGlobal);
+		//			}
+		//			else if (csvFileName.contains("LE_Beak_lines"))
+		//			{
+		//				main_m_Beak_lines_list.append(vertexListGlobal);
+		//			}
+		//			else if (csvFileName.contains("ME_Mesh"))
+		//			{
+		//				main_m_ME_Mesh_list.append(vertexListGlobal);
+		//			}
+		//			else if (csvFileName.contains("NB_Noise_barrier"))
+		//			{
+		//				main_m_NB_Noise_barrier_list.append(vertexListGlobal);
+		//			}
+		//			else if (csvFileName.contains("PT_Parapet"))
+		//			{
+		//				main_m_PT_Parapet_list.append(vertexListGlobal);
+		//			}
+		//			else if (csvFileName.contains("RL_Railing"))
+		//			{
+		//				main_m_RL_Railing_list.append(vertexListGlobal);
+		//			}
+		//			else if (csvFileName.contains("RM_Road_Marking_Lines"))
+		//			{
+		//				main_m_RM_Road_Marking_Lines_list.append(vertexListGlobal);
+		//			}
+		//			else if (csvFileName.contains("WA_Wall"))
+		//			{
+		//				main_m_WA_Wall_list.append(vertexListGlobal);
+		//			}
+		//			else if (csvFileName.contains("Reference_Edge_Lines"))
+		//			{
+		//				main_m_referenceline_list.append(vertexListGlobal);
+		//			}
+		//			else
+		//			{
+		//				ccLog::Print("No layer activated to append the values");
+		//			}
+
+		//			polyline->setColor(linecolor);  // Sets the actual color of the polyline
+		//			polyline->showColors(true);
+
+		//			// Enable temp color and set display
+		//			polyline->enableTempColor(true);
+
+		//			ccGenericGLDisplay* display = polyline->getDisplay();
+		//			ccGLWindow* glWin = dynamic_cast<ccGLWindow*>(display);
+		//			if (glWin)
+		//			{
+		//				ccLog::Print(QString("[DEBUG] Polyline display window ID: %1").arg(glWin->getUniqueID()));
+		//			}
+		//			else
+		//			{
+		//				ccLog::Warning("[DEBUG] Display is not a ccGLWindow or is NULL");
+		//			}
+
+		//			// Folder logic: Check if Polyline_extracted exists
+		//			ccHObject* root = MainWindow::TheInstance()->dbRootObject();
+		//			ccHObject* polylineFolder = nullptr;
+
+		//			if (root)
+		//			{
+		//				for (unsigned i = 0; i < root->getChildrenNumber(); ++i)
+		//				{
+		//					ccHObject* child = root->getChild(i);
+		//					if (child && child->getName() == "Polyline_extracted" && child->isGroup())
+		//					{
+		//						polylineFolder = child;
+		//						break;
+		//					}
+		//				}
+
+		//				// If folder doesn't exist, create it
+		//				if (!polylineFolder)
+		//				{
+		//					polylineFolder = new ccHObject("Polyline_extracted");
+		//					root->addChild(polylineFolder);
+		//					ccLog::Print("Created folder: Polyline_extracted");
+		//				}
+
+		//				// Add the polyline to the folder
+		//				polylineFolder->addChild(polyline);
+		//				ccLog::Print("Polyline added to folder: Polyline_extracted");
+
+		//				// Add the folder to the database tree if necessary
+		//				if (MainWindow::TheInstance())
+		//				{
+		//					MainWindow::TheInstance()->addToDB(polylineFolder);
+		//				}
+		//			}
+		//			else
+		//			{
+		//				ccLog::Error("Failed to find database root");
+		//				assert(false);
+		//			}
+
+		//			ccLog::Print("added to dbroot");
+		//		}
+
+		//	}
+		//}
+
+
+		//QString PolygonDirPath = dataFolder + "/CC_POLYGON/Csv Files";
+		//ccLog::Print(QString("[DEBUG] Looking for line CSVs in path: %1").arg(PolygonDirPath));
+		//QDir PolygonDir(PolygonDirPath);
+
+		//if (!PolygonDir.exists())
+		//{
+		//	ccLog::Print(QString("[ERROR] Directory does not exist: %1").arg(PolygonDirPath));
+		//}
+
+		//QStringList PolygoncsvFiles = PolygonDir.entryList(QStringList() << "*.csv", QDir::Files);
+
+		//if (PolygoncsvFiles.isEmpty())
+		//{
+		//	ccLog::Print("[WARNING] No CSV files found in CC_POLYGON.");
+		//}
+		//else
+		//{
+		//	ccLog::Print(QString("[DEBUG] Found %1 CSV files.").arg(PolygoncsvFiles.size()));
+		//	if (!win_View_1)
+		//	{
+		//		ccLog::Error("win_View_1 is null!");
+		//	}
+		//	for (const QString& csvFileName : PolygoncsvFiles)
+		//	{
+		//		ccLog::Print("process Polygon csv files.");
+		//		QString filePath = PolygonDir.filePath(csvFileName);
+		//		std::string filename = filePath.toStdString();
+		//		std::ifstream file(filename);
+
+		//		if (!file.is_open())
+		//		{
+		//			ccLog::Print(QString("[ERROR] Failed to open file: %1").arg(filePath).toStdString().c_str());
+		//			continue;
+		//		}
+
+		//		QString CSvfileName;
+		//		ccColor::Rgb linecolor;
+		//		if (csvFileName.contains("BS_Bus_stop_area"))
+		//		{
+		//			linecolor = ccColor::Rgb(173, 115, 0);
+		//			CSvfileName = "bBus_stop_area";
+		//		}
+		//		else if (csvFileName.contains("CR_Crossing"))
+		//		{
+		//			linecolor = ccColor::Rgb(170, 0, 255);
+		//			CSvfileName = "bCrossing";
+		//		}
+		//		else if (csvFileName.contains("DI_Ditch"))
+		//		{
+		//			linecolor = ccColor::Rgb(255, 85, 127);;
+		//			CSvfileName = "bDitch";
+		//		}
+		//		else if (csvFileName.contains("DL_Duplications_roads_and_lanes"))
+		//		{
+		//			linecolor = ccColor::Rgb(173, 115, 173);
+		//			CSvfileName = "bDuplications_roads";
+		//		}
+		//		else if (csvFileName.contains("FM_Firm"))
+		//		{
+		//			linecolor = ccColor::Rgb(170, 255, 0);
+		//			CSvfileName = "bFirm";
+		//		}
+		//		else if (csvFileName.contains("ID_Island"))
+		//		{
+		//			linecolor = ccColor::Rgb(150, 220, 255);
+		//			CSvfileName = "bIsland";
+		//		}
+		//		else if (csvFileName.contains("PC_Pedestrian_crossing"))
+		//		{
+		//			linecolor = ccColor::Rgb(0, 255, 127);
+		//			CSvfileName = "bPedestrian_crossing";
+		//		}
+		//		else if (csvFileName.contains("PV_Sidewalk"))
+		//		{
+		//			linecolor = ccColor::Rgb(0, 170, 255);
+		//			CSvfileName = "bSidewalk";
+		//		}
+		//		else if (csvFileName.contains("RA_Rest_area"))
+		//		{
+		//			linecolor = ccColor::Rgb(0, 85, 255);
+		//			CSvfileName = "bRest_area";
+		//		}
+		//		else if (csvFileName.contains("RG_Road_marking_area"))
+		//		{
+		//			linecolor = ccColor::Rgb(255, 170, 255);
+		//			CSvfileName = "bRoad_marking_area";
+		//		}
+		//		else if (csvFileName.contains("SH_Shoulder"))
+		//		{
+		//			linecolor = ccColor::Rgb(170, 170, 255);
+		//			CSvfileName = "bShoulder";
+		//		}
+		//		else if (csvFileName.contains("SL_Slope"))
+		//		{
+		//			linecolor = ccColor::Rgb(141, 212, 123);
+		//			CSvfileName = "bSlope";
+		//		}
+		//		else if (csvFileName.contains("TN_Tunnel"))
+		//		{
+		//			linecolor = ccColor::Rgb(212, 160, 188);;
+		//			CSvfileName = "bTunnel";
+		//		}
+		//		else if (csvFileName.contains("UP_Underpass"))
+		//		{
+		//			linecolor = ccColor::Rgb(255, 204, 153);
+		//			CSvfileName = "bUnderpass";
+		//		}
+		//		else
+		//		{
+		//			linecolor = ccColor::white;
+		//		}
+		//		CCVector3d globalShift(loadCoordinatesShift.x, loadCoordinatesShift.y, loadCoordinatesShift.z); // Adjust as needed
+		//		ccLog::Print(QString("Global Scale X: %1, Y: %2, Z: %3")
+		//			.arg((QString::number(loadCoordinatesShift.x, 'f', 3)))
+		//			.arg((QString::number(loadCoordinatesShift.y, 'f', 3)))
+		//			.arg((QString::number(loadCoordinatesShift.z, 'f', 3))));
+
+		//		// Vector to store rows from CSV
+		//		std::vector<std::tuple<QString, std::vector<CCVector3>>> polylineData;
+		//		std::vector<std::tuple<QString, std::vector<CCVector3>>> guardrailData;
+		//		std::string line;
+
+		//		QString currentFileName = QFileInfo(filePath).baseName();
+
+		//		while (std::getline(file, line))
+		//		{
+		//			std::stringstream ss(line);
+		//			std::vector<std::string> cells;
+		//			std::string cell;
+
+		//			// Split the line by commas to get each cell
+		//			while (std::getline(ss, cell, ';'))
+		//				cells.push_back(cell);
+
+		//			// Ensure the line has at least one column with LINESTRINGZ data
+		//			if (cells.size() < 2)
+		//			{
+		//				ccLog::Print("[ERROR] Line does not contain expected data: %s", line.c_str());
+		//				continue;
+		//			}
+
+		//			try
+		//			{
+		//				// Extract the POLYGON data from the second-to-last column
+		//				std::string PolygonString = cells[cells.size() - 1];
+		//				ccLog::Print("Extracted POLYGON: %s", PolygonString.c_str());
+
+		//				// Regex to capture coordinates
+		//				std::smatch lineStringMatch;
+		//				std::regex lineStringRegex(R"(POLYGON\((.*)\))");
+		//				if (std::regex_search(PolygonString, lineStringMatch, lineStringRegex) && lineStringMatch.size() > 1)
+		//				{
+		//					std::string coordinates = lineStringMatch[1].str();
+		//					std::regex coordRegex(R"(\s*([\d\.\-]+)\s+([\d\.\-]+)\s+([\d\.\-]+)\s*)");
+		//					std::smatch match;
+		//					std::vector<CCVector3> points;
+
+		//					// Iterator to search through all matches in the coordinates string
+		//					std::string::const_iterator searchStart(coordinates.cbegin());
+		//					while (std::regex_search(searchStart, coordinates.cend(), match, coordRegex))
+		//					{
+		//						double X = std::stod(match[1].str());
+		//						double Y = std::stod(match[2].str());
+		//						double Z = std::stod(match[3].str());
+
+		//						double x = X + loadCoordinatesShift.x;
+		//						double y = Y + loadCoordinatesShift.y;
+		//						double z = Z + loadCoordinatesShift.z;
+
+		//						//points.emplace_back(static_cast<float>(X), static_cast<float>(Y), static_cast<float>(Z));
+		//						points.emplace_back(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z));
+
+		//						/*points.emplace_back(
+		//							static_cast<float>(X - loadCoordinatesShift.x),
+		//							static_cast<float>(Y - loadCoordinatesShift.y),
+		//							static_cast<float>(Z - loadCoordinatesShift.z)
+		//						);*/
+
+		//						// Move searchStart to the next position
+		//						searchStart = match.suffix().first;
+		//					}
+
+		//					// Store polyline data
+		//					//if (!points.empty())
+		//					//{
+		//					//	QString polylineName = QString::fromStdString(cells[0]); // Use the first cell as the name
+		//					//	polylineData.emplace_back(polylineName, points);
+		//					//	QString lineStringZ = QString::fromStdString(lineStringMatch[1].str());
+		//					//	// NEW: Check if current file is "guardrail" and if 3rd column is not empty
+
+		//					//}
+		//					if (!points.empty())
+		//					{
+		//						// Ensure POLYGON is closed: check if first and last point are approximately the same
+		//						if (PolygonString.find("POLYGON") != std::string::npos)
+		//						{
+		//							const CCVector3& first = points.front();
+		//							const CCVector3& last = points.back();
+
+		//							const float epsilon = 1e-6f; // Small tolerance
+
+		//							if (std::fabs(first.x - last.x) > epsilon ||
+		//								std::fabs(first.y - last.y) > epsilon ||
+		//								std::fabs(first.z - last.z) > epsilon)
+		//							{
+		//								points.push_back(first); // Close the polygon
+		//								ccLog::Print("[INFO] Polygon was not closed. Closing it by appending the first point at the end.");
+		//							}
+		//						}
+
+		//						QString polylineName = QString::fromStdString(cells[0]); // Use the first cell as the name
+		//						polylineData.emplace_back(polylineName, points);
+		//						QString lineStringZ = QString::fromStdString(lineStringMatch[1].str());
+		//					}
+
+		//				}
+		//			}
+		//			catch (const std::exception& e)
+		//			{
+		//				ccLog::Print("[EXCEPTION] %s", e.what());
+		//			}
+		//		}
+
+		//		file.close();
+
+		//		ccLog::Print("Number of polylines created: %zu", polylineData.size());
+		//		//ccLog::Print("Number of guardrailData @@@@ created: %zu", guardrailData.size());
+
+		//		for (const auto& data : polylineData)
+		//		{
+		//			QString name;
+		//			std::vector<CCVector3> vertices;
+		//			std::tie(name, vertices) = data;
+
+		//			if (vertices.empty())
+		//			{
+		//				ccLog::Error("No vertices provided to create polyline.");
+		//				return;
+		//			}
+
+		//			ccPointCloud* polylineCloud = new ccPointCloud("PolylineVertices");
+
+		//			if (!polylineCloud->reserve(static_cast<unsigned>(vertices.size())))
+		//			{
+		//				ccLog::Error("Failed to allocate memory for polyline vertices.");
+		//				delete polylineCloud;
+		//				return;
+		//			}
+
+		//			polylineCloud->setGlobalShift(loadCoordinatesShift);
+		//			polylineCloud->setDisplay(win_View_1);
+
+		//			// Add vertices to the point cloud
+		//			for (const auto& vertex : vertices)
+		//			{
+		//				polylineCloud->addPoint(vertex);
+		//			}
+
+		//			// Step 2: Create the polyline and link it to the point cloud
+		//			ccPolyline* polyline = new ccPolyline(polylineCloud);
+		//			polyline->setDisplay(win_View_1);
+
+		//			if (!polyline->reserve(vertices.size()))
+		//			{
+		//				ccLog::Error("Failed to allocate memory for polyline indices.");
+		//				delete polyline;
+		//				delete polylineCloud;
+		//				return;
+		//			}
+
+		//			// Add indices to the polyline to link it with the vertices in the point cloud
+		//			for (unsigned i = 0; i < vertices.size(); ++i)
+		//			{
+		//				polyline->addPointIndex(i);
+		//			}
+
+		//			// Step 3: Set polyline properties
+		//			polyline->setName("Polyline");
+		//			polyline->setTempColor(linecolor);  // Set color
+		//			polyline->showColors(true);
+		//			polyline->set2DMode(false);
+		//			polyline->addChild(polylineCloud);
+		//			polyline->showVertices(true);
+		//			polyline->setVertexMarkerWidth(9);
+		//			polyline->setWidth(2); //'1' is equivalent to the default line size
+		//			polyline->setGlobalShift(loadCoordinatesShift);
+		//			polyline->setGlobalScale(1.0);
+		//			polyline->setDisplay(win_View_1);
+
+		//			if (polyline)
+		//			{
+		//				//// Get the polyline's bounding box center
+		//				CCVector3 polylineCenter = polyline->getOwnBB().getCenter();
+
+		//				double x = polylineCenter.x - loadCoordinatesShift.x;
+		//				double y = polylineCenter.y - loadCoordinatesShift.y;
+		//				double z = polylineCenter.z - loadCoordinatesShift.z;
+
+		//				// Create a unique key for the polyline
+		//				MainWindow_key = QString("%1_%2_%3")
+		//					.arg(QString::number(x, 'f', 4))
+		//					.arg(QString::number(y, 'f', 4))
+		//					.arg(QString::number(z, 'f', 4));
+
+		//				// Insert the polyline into the map with the key
+		//				main_m_polylinesMap.insert(MainWindow_key, polyline);
+		//				ccLog::Print(QString("Polyline inserted into the map with key: %1").arg(MainWindow_key));
+		//			}
+
+		//			CCVector3d globalShift = polyline->getGlobalShift();
+		//			double globalScale = polyline->getGlobalScale();
+
+		//			// Store key + LINESTRINGZ value in the same row
+		//			QStringList vertexListGlobal;
+		//			vertexListGlobal << MainWindow_key;
+
+		//			for (unsigned i = 0; i < polyline->size(); ++i)
+		//			{
+		//				const CCVector3* vertex = polyline->getPoint(i);
+
+		//				CCVector3 P = *vertex;
+		//				bool showAbsolute = true;
+		//				CCVector3d Pd = (showAbsolute ? polylineCloud->toGlobal3d(P) : CCVector3d(P.x, P.y, P.z));
+
+		//				double GpointX = Pd.x;
+		//				double GpointY = Pd.y;
+		//				double GpointZ = Pd.z;
+
+		//				vertexListGlobal << QString("%1 %2 %3").arg(QString::number(GpointX, 'f', 6)).arg(QString::number(GpointY, 'f', 6)).arg(QString::number(GpointZ, 'f', 6));
+		//			}
+
+		//			if (csvFileName.contains("BS_Bus_stop_area"))
+		//			{
+		//				main_m_BS_Bus_stop_area_list.append(vertexListGlobal);
+		//			}
+		//			else if (csvFileName.contains("CR_Crossing"))
+		//			{
+		//				main_m_CR_Crossing_list.append(vertexListGlobal);
+		//			}
+		//			else if (csvFileName.contains("DI_Ditch"))
+		//			{
+		//				main_m_DI_Ditch_1_list.append(vertexListGlobal);
+		//			}
+		//			else if (csvFileName.contains("DL_Duplications_roads_and_lanes"))
+		//			{
+		//				main_m_DL_Duplications_roads_list.append(vertexListGlobal);
+		//			}
+		//			else if (csvFileName.contains("FM_Firm"))
+		//			{
+		//				main_m_FM_Firm_list.append(vertexListGlobal);
+		//			}
+		//			else if (csvFileName.contains("ID_Island"))
+		//			{
+		//				main_m_ID_Island_list.append(vertexListGlobal);
+		//			}
+		//			else if (csvFileName.contains("PC_Pedestrian_crossing"))
+		//			{
+		//				main_m_PC_Pedestrian_crossing_list.append(vertexListGlobal);
+		//			}
+		//			else if (csvFileName.contains("PV_Sidewalk"))
+		//			{
+		//				main_m_PV_Sidewalk_list.append(vertexListGlobal);
+		//			}
+		//			else if (csvFileName.contains("RA_Rest_area"))
+		//			{
+		//				main_m_RA_Rest_area_list.append(vertexListGlobal);
+		//			}
+		//			else if (csvFileName.contains("RG_Road_marking_area"))
+		//			{
+		//				main_m_RG_Road_marking_area_list.append(vertexListGlobal);
+		//			}
+		//			else if (csvFileName.contains("SH_Shoulder"))
+		//			{
+		//				main_m_SH_Shoulder_list.append(vertexListGlobal);
+		//			}
+		//			else if (csvFileName.contains("SL_Slope"))
+		//			{
+		//				main_m_SL_Slope_list.append(vertexListGlobal);
+		//			}
+		//			else if (csvFileName.contains("TN_Tunnel"))
+		//			{
+		//				main_m_TN_Tunnel_list.append(vertexListGlobal);
+		//			}
+		//			else if (csvFileName.contains("UP_Underpass"))
+		//			{
+		//				main_m_UP_Underpass_list.append(vertexListGlobal);
+		//			}
+		//			else
+		//			{
+		//				ccLog::Print("No layer activated to append the values");
+		//			}
+
+		//			polyline->setColor(linecolor);  // Sets the actual color of the polyline
+		//			polyline->showColors(true);
+
+		//			// Enable temp color and set display
+		//			polyline->enableTempColor(true);
+
+		//			ccGenericGLDisplay* display = polyline->getDisplay();
+		//			ccGLWindow* glWin = dynamic_cast<ccGLWindow*>(display);
+		//			if (glWin)
+		//			{
+		//				ccLog::Print(QString("[DEBUG] Polyline display window ID: %1").arg(glWin->getUniqueID()));
+		//			}
+		//			else
+		//			{
+		//				ccLog::Warning("[DEBUG] Display is not a ccGLWindow or is NULL");
+		//			}
+
+		//			// Folder logic: Check if Polyline_extracted exists
+		//			ccHObject* root = MainWindow::TheInstance()->dbRootObject();
+		//			ccHObject* polylineFolder = nullptr;
+
+		//			if (root)
+		//			{
+		//				for (unsigned i = 0; i < root->getChildrenNumber(); ++i)
+		//				{
+		//					ccHObject* child = root->getChild(i);
+		//					if (child && child->getName() == "Polyline_extracted" && child->isGroup())
+		//					{
+		//						polylineFolder = child;
+		//						break;
+		//					}
+		//				}
+
+		//				// If folder doesn't exist, create it
+		//				if (!polylineFolder)
+		//				{
+		//					polylineFolder = new ccHObject("Polyline_extracted");
+		//					root->addChild(polylineFolder);
+		//					ccLog::Print("Created folder: Polyline_extracted");
+		//				}
+
+		//				// Add the polyline to the folder
+		//				polylineFolder->addChild(polyline);
+		//				ccLog::Print("Polyline added to folder: Polyline_extracted");
+
+		//				// Add the folder to the database tree if necessary
+		//				if (MainWindow::TheInstance())
+		//				{
+		//					MainWindow::TheInstance()->addToDB(polylineFolder);
+		//				}
+		//			}
+		//			else
+		//			{
+		//				ccLog::Error("Failed to find database root");
+		//				assert(false);
+		//			}
+
+		//			ccLog::Print("added to dbroot");
+		//		}
+
+		//	}
+		//}
+
+		QString exePath = QCoreApplication::applicationDirPath();
+		QString mergeFilePath1 = exePath + QDir::separator() + "Signal.txt";
+
+		QFile mergeFile(mergeFilePath1);
+		if (mergeFile.exists())
+		{
+			if (mergeFile.remove())
+			{
+				ccLog::Print("Signal.txt found and deleted successfully.");
+			}
+			else
+			{
+				ccLog::Warning("Failed to delete Signal.txt.");
+			}
+		}
+
+		Data_Path = dataFolder;
+		QFile dataPath("C:/Required/DataPath.txt");
+		if (dataPath.open(QIODevice::WriteOnly | QIODevice::Text))
+		{
+			QTextStream out(&dataPath);
+			out << Data_Path;
+			ccLog::Print("completed @@@@@@@@@@@@@@@@@@@@@@@@@");
+
+		}
+		else
+		{
+			ccLog::Error("Failed to write to DataPath.txt.");
+		}
+	}
+}
+
+
+
+QString MainWindow::extractFilePath(const QString& line)
+{
+	return QString();
+}
+
 void MainWindow::toggleActiveWindowSunLight()
 {
 	ccGLWindowInterface* win = getActiveGLWindow();
@@ -11429,7 +14700,7 @@ void MainWindow::enableUIItems(dbTreeSelectionInfo& selInfo)
 	m_UI->actionNoiseFilter->setEnabled(atLeastOneCloud);
 	m_UI->actionUnroll->setEnabled(exactlyOneEntity);
 	m_UI->actionStatisticalTest->setEnabled(exactlyOneEntity && exactlyOneSF);
-	m_UI->actionAddConstantSF->setEnabled(exactlyOneCloud || exactlyOneMesh);
+	/*m_UI->actionAddConstantSF->setEnabled(exactlyOneCloud || exactlyOneMesh);*/
 	m_UI->actionAddClassificationSF->setEnabled(exactlyOneCloud || exactlyOneMesh);
 	m_UI->actionEditGlobalScale->setEnabled(exactlyOneCloud || exactlyOneMesh);
 	m_UI->actionComputeKdTree->setEnabled(exactlyOneCloud || exactlyOneMesh);
@@ -11455,7 +14726,7 @@ void MainWindow::enableUIItems(dbTreeSelectionInfo& selInfo)
 	m_UI->actionRasterize->setEnabled(exactlyOneCloud);
 	m_UI->actionCompute2HalfDimVolume->setEnabled(selInfo.cloudCount == selInfo.selCount && selInfo.cloudCount >= 1 && selInfo.cloudCount <= 2); //one or two clouds!
 
-	m_UI->actionPointListPicking->setEnabled(exactlyOneCloud || exactlyOneMesh);
+	/*m_UI->actionPointListPicking->setEnabled(exactlyOneCloud || exactlyOneMesh);*/
 
 	// == 2
 	bool exactlyTwoEntities = (selInfo.selCount == 2);
@@ -11980,3 +15251,10 @@ void MainWindow::doActionPromoteCircleToCylinder()
 	setSelectedInDB(circle, false);
 	setSelectedInDB(cylinder, true);
 }
+
+void MainWindow::doactivate_classification()
+{
+	doActionSplitCloudUsingSF();
+}
+
+

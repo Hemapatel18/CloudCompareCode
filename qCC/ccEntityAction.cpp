@@ -68,6 +68,7 @@
 #include "ccHistogramWindow.h"
 #include "ccLibAlgorithms.h"
 #include "ccUtils.h"
+#include "ui_classification_point.h"
 
 // This is included only for temporarily removing an object from the tree.
 #include "ccMainAppInterface.h"
@@ -1400,33 +1401,376 @@ namespace ccEntityAction
 		return true;
 	}
 
-    bool sfSplitCloud(const ccHObject::Container& selectedEntities, ccMainAppInterface* app)
-    {
+  //  bool sfSplitCloud(const ccHObject::Container& selectedEntities, ccMainAppInterface* app)
+  //  {
+		//bool tooManyCloudsQuestionAsked = false;
+
+  //      for (ccHObject* ent : selectedEntities)
+  //      {
+  //          ccPointCloud* cloud = ccHObjectCaster::ToPointCloud(ent);
+		//	if (!cloud)
+		//	{
+		//		continue;
+		//	}
+  //          
+		//	ccScalarField* sf = cloud->getCurrentDisplayedScalarField();
+		//	if (sf == nullptr)
+		//	{
+		//		ccLog::Warning(QString("Cloud %1 has no active scalar field").arg(cloud->getName()));
+		//		return false;
+		//	}
+
+  //           count integer values
+  //          size_t N = sf->size();
+  //          std::set<int> classes;
+  //          for (size_t i = 0; i < sf->size(); ++i)
+  //          {
+		//		classes.insert(static_cast<int>(sf->getValue(i)));
+  //          }
+  //          ccLog::Print("[sfSplitCloud] " + QString::number(classes.size()) + " classe(s) found in the current scalar field");
+
+		//	if (classes.size() == 1)
+		//	{
+		//		ccLog::Warning(QString("[sfSplitCloud] Cloud %1: SF has only one value").arg(cloud->getName()));
+		//		continue;
+		//	}
+
+		//	if (classes.size() > 30 && app && app->getMainWindow() && !tooManyCloudsQuestionAsked) // only in GUI mode
+		//	{
+		//		 ask the user if creating this many clouds is expected
+		//		if (QMessageBox::No == QMessageBox::question(app->getMainWindow(), "Too many values", QString("Do you confirm that you want to create %1 clouds").arg(classes.size()), QMessageBox::Yes, QMessageBox::No))
+		//		{
+		//			ccLog::Warning("[sfSplitCloud] Process cancelled by the user");
+		//			return false;
+		//		}
+		//		tooManyCloudsQuestionAsked = true;
+		//	}
+
+		//	ccHObject* destObject = new ccHObject(cloud->getName() + " classes");
+		//	if (cloud->getParent())
+		//	{
+		//		cloud->getParent()->addChild(destObject);
+		//	}
+  //          
+		//	 create as many clouds as the number of classes
+		//	for (int pointClass : classes)
+  //          {
+  //              ccLog::Print("[sfSplitCloud] build cloud corresponding to class #" + QString::number(pointClass));
+  //              
+		//		try
+		//		{
+		//			 create the reference cloud
+		//			CCCoreLib::ReferenceCloud referenceCloud(cloud);
+		//			
+		//			 populate the cloud with the points which have the selected class
+		//			for (unsigned index = 0; index < static_cast<unsigned>(cloud->size()); index++)
+		//			{
+		//				if (static_cast<int>(sf->getValue(index)) == pointClass)
+		//				{
+		//					referenceCloud.addPointIndex(index);
+		//				}
+		//			}
+		//			ccPointCloud* pc = cloud->partialClone(&referenceCloud);
+		//			if (pc)
+		//			{
+		//				pc->setName("class #" + QString::number(pointClass));
+		//				destObject->addChild(pc);
+		//			}
+		//			else
+		//			{
+		//				ccLog::Warning("[sfSplitCloud] Failed to create cloud");
+		//			}
+		//		}
+		//		catch (const std::bad_alloc&)
+		//		{
+		//			delete destObject;
+		//			destObject = nullptr;
+		//			ccLog::Error(QT_TR_NOOP("Not enough memory"));
+		//			return false;
+		//		}
+		//	}
+		//
+		//	 add to database
+		//	app->addToDB(destObject);
+
+		//	cloud->setEnabled(false);
+		//	cloud->prepareDisplayForRefresh();
+		//}
+
+  //      return true;
+  //  }
+
+bool deleteExistingGroup(ccHObject* parent, const QString& targetName, ccMainAppInterface* app)
+{
+	for (int i = parent->getChildrenNumber() - 1; i >= 0; --i)
+	{
+		ccHObject* child = parent->getChild(i);
+		if (!child) continue;
+
+		QString childName = child->getName().trimmed();
+		ccLog::Print(childName);
+
+		if (QString::compare(childName, targetName.trimmed(), Qt::CaseInsensitive) == 0)
+		{
+			if (app)
+			{
+				app->removeFromDB(child);
+			}
+			return true;
+		}
+		else
+		{
+			if (deleteExistingGroup(child, targetName, app))
+				return true;
+		}
+	}
+	return false;
+}
+
+
+
+bool sfSplitCloud(const ccHObject::Container& selectedEntities, ccMainAppInterface* app)
+{
+	QDialog Classification;
+	Ui::Classification Ui_Classification{};
+	Ui_Classification.setupUi(&Classification);
+
+	// Mapping of class values to names
+	std::map<int, QString> classNamesMap = {
+		{0, "Ground"},
+		{1, "Vegetation"},
+		{2, "Buildings"},
+		{3, "Noise"},
+		{4, "Wires"},
+		{5, "Poles"},
+		{6, "Signs"},
+		{7, "Barriers"}
+	};
+
+	QMap<int, QColor> classColors = {
+		{0, QColor(Qt::gray)},
+		{1, QColor(34, 139, 34)},
+		{2, QColor(139, 69, 19)},    // Brown for ground
+		{3, QColor(0, 0, 255)},     // blue
+		{4, QColor(204, 85, 0)},    // orange
+		{5, QColor(0, 255, 0)},     // Bright green
+		{6, QColor(Qt::yellow)},    // Building
+		{7, QColor(Qt::red)}       // Low noise
+	};
+
+
+	Ui_Classification.Cmb_Scalarfield->setCurrentIndex(1);
+	for (ccHObject* ent : selectedEntities)
+	{
+		ccPointCloud* cloud1 = ccHObjectCaster::ToPointCloud(ent);
+
+		// Get classification scalar field
+		const ccScalarField* classificationSF = cloud1->getCurrentDisplayedScalarField();
+		if (!classificationSF)
+		{
+			ccLog::Warning("No classification scalar field found!");
+		}
+
+		// Prepare to count class points and store sub-clouds if needed
+		QMap<int, ccPointCloud*> classClouds;
+		QMap<int, int> classPointCount;
+
+		for (unsigned i = 0; i < cloud1->size(); ++i)
+		{
+			int classValue = static_cast<int>(classificationSF->getValue(i));
+			classPointCount[classValue]++;
+
+			if (!classClouds.contains(classValue))
+			{
+				QString cloudName = QString("Class %1 Points").arg(classValue);
+				ccPointCloud* newCloud = new ccPointCloud(cloudName);
+
+				// Copy scalar field structure
+				int sfIdx = cloud1->getCurrentDisplayedScalarFieldIndex();
+				if (sfIdx >= 0)
+				{
+					int newSFIdx = newCloud->addScalarField(cloud1->getScalarFieldName(sfIdx));
+					newCloud->setCurrentScalarField(newSFIdx);
+				}
+
+				if (cloud1->hasColors())
+				{
+					newCloud->reserveTheRGBTable();
+					newCloud->showColors(true);
+				}
+
+				classClouds[classValue] = newCloud;
+			}
+
+			ccPointCloud* targetCloud = classClouds[classValue];
+			targetCloud->addPoint(*cloud1->getPoint(i));
+
+			if (cloud1->hasColors())
+			{
+				targetCloud->addColor(cloud1->getPointColor(i));
+			}
+
+			if (targetCloud->getCurrentInScalarField())
+			{
+				targetCloud->getCurrentInScalarField()->addElement(classificationSF->getValue(i));
+			}
+		}
+
+		// Setup model
+		QStandardItemModel* model = new QStandardItemModel(0, 5); // 0 rows, 5 columns
+		model->setHeaderData(0, Qt::Horizontal, "Visible");
+		model->setHeaderData(1, Qt::Horizontal, "Class name");
+		model->setHeaderData(2, Qt::Horizontal, "Count");
+		model->setHeaderData(3, Qt::Horizontal, "Color");
+		model->setHeaderData(4, Qt::Horizontal, "Size");
+
+
+		for (int i = 0; i <= 7; ++i)
+		{
+			QList<QStandardItem*> rowItems;
+
+			// Visible
+			QStandardItem* visibleItem = new QStandardItem();
+			visibleItem->setCheckable(true);
+			visibleItem->setCheckState(Qt::Checked);
+			visibleItem->setEditable(false);
+			rowItems.append(visibleItem);
+
+			// Class name
+			QString className = classNamesMap.contains(i) ? classNamesMap[i] : QString("Class %1").arg(i);
+			QStandardItem* classNameItem = new QStandardItem(className);
+			classNameItem->setEditable(false);
+			rowItems.append(classNameItem);
+
+			// Count
+			int count = classPointCount.contains(i) ? classPointCount[i] : 0;
+			QStandardItem* countItem = new QStandardItem(QString::number(count));
+			countItem->setEditable(false);
+			rowItems.append(countItem);
+
+			//color
+			QStandardItem* colorItem = new QStandardItem();
+			if (classColors.contains(i))
+			{
+				QColor color = classColors[i];
+				colorItem->setBackground(QBrush(color));
+				colorItem->setData(color.name(), Qt::UserRole + 1); // Store color as "#RRGGBB"
+			}
+			colorItem->setEditable(false);
+			rowItems.append(colorItem);
+
+			//size
+			QStandardItem* sizeItem = new QStandardItem("1");
+			rowItems.append(sizeItem);
+
+			model->appendRow(rowItems);
+		}
+
+
+		// Set model to the table
+		Ui_Classification.tableView->setModel(model);
+
+		// Table view settings
+		Ui_Classification.tableView->horizontalHeader()->setSectionResizeMode(QHeaderView::Fixed);
+		Ui_Classification.tableView->setColumnWidth(0, 60);
+		Ui_Classification.tableView->setColumnWidth(1, 150);
+		Ui_Classification.tableView->setColumnWidth(2, 80);
+		Ui_Classification.tableView->setColumnWidth(3, 100);
+		Ui_Classification.tableView->setColumnWidth(4, 80);
+
+		Ui_Classification.tableView->horizontalHeader()->setSectionsMovable(false);
+		Ui_Classification.tableView->horizontalHeader()->setSectionsClickable(false);
+		Ui_Classification.tableView->horizontalHeader()->setStretchLastSection(false);
+
+	}
+	QString currentText;
+	QObject::connect(Ui_Classification.OK_btn, &QPushButton::clicked,
+		[&Classification, &Ui_Classification, &currentText]()
+		{
+			int count = Ui_Classification.Cmb_Scalarfield->count();
+			ccLog::Print(QString("Scalar field combo box has %1 items:").arg(count));
+
+			currentText = Ui_Classification.Cmb_Scalarfield->currentText();
+			ccLog::Print(QString("Scalar field combo box selected item: %1").arg(currentText));
+
+			Classification.accept();
+		});
+
+
+	QObject::connect(Ui_Classification.Cancel_Btn, &QPushButton::clicked, &Classification, &QDialog::reject);
+
+	if (Classification.exec() == QDialog::Accepted)
+	{
+		QSet<int> CheckedClasses;
+		QSettings settings("settings.ini", QSettings::IniFormat);
+		settings.setValue("scalarfield", Ui_Classification.Cmb_Scalarfield->currentText());
+		QAbstractItemModel* model = Ui_Classification.tableView->model();
+		int rowCount = model->rowCount();
+
+		settings.beginWriteArray("classes");
+
+		for (int i = 0; i < rowCount; ++i)
+		{
+			// Increment the index by 1 to start from 1 instead of 0
+			settings.setArrayIndex(i);
+
+			bool isVisible = model->data(model->index(i, 0), Qt::CheckStateRole).toInt() == Qt::Checked;
+			settings.setValue("visible", isVisible);
+
+			QString className = model->data(model->index(i, 1), Qt::DisplayRole).toString();
+			settings.setValue("className", className);
+
+			QString count = model->data(model->index(i, 2), Qt::DisplayRole).toString();
+			settings.setValue("count", count);
+
+			QVariant bgVariant = model->data(model->index(i, 3), Qt::BackgroundRole);
+			QColor color = bgVariant.value<QColor>();
+			settings.setValue("color", color);
+
+			QString size = model->data(model->index(i, 4), Qt::DisplayRole).toString();
+			settings.setValue("size", size);
+		}
+
+		settings.endArray();
+
+
+		if (model)
+		{
+			for (int row = 0; row < model->rowCount(); ++row)
+			{
+				QStandardItem* checkboxItem = static_cast<QStandardItem*>(model->index(row, 0).data(Qt::UserRole).value<void*>());
+				if (!checkboxItem)
+					checkboxItem = static_cast<QStandardItemModel*>(model)->item(row, 0);
+
+				if (checkboxItem && checkboxItem->checkState() == Qt::Checked)
+				{
+					CheckedClasses.insert(row);
+				}
+			}
+		}
+
 		bool tooManyCloudsQuestionAsked = false;
 
-        for (ccHObject* ent : selectedEntities)
-        {
-            ccPointCloud* cloud = ccHObjectCaster::ToPointCloud(ent);
+		for (ccHObject* ent : selectedEntities)
+		{
+			ccPointCloud* cloud = ccHObjectCaster::ToPointCloud(ent);
 			if (!cloud)
-			{
 				continue;
-			}
-            
+
 			ccScalarField* sf = cloud->getCurrentDisplayedScalarField();
-			if (sf == nullptr)
+			if (!sf)
 			{
 				ccLog::Warning(QString("Cloud %1 has no active scalar field").arg(cloud->getName()));
 				return false;
 			}
 
-            // count integer values
-            size_t N = sf->size();
-            std::set<int> classes;
-            for (size_t i = 0; i < sf->size(); ++i)
-            {
+			std::set<int> classes;
+			for (unsigned i = 0; i < sf->size(); ++i)
+			{
 				classes.insert(static_cast<int>(sf->getValue(i)));
-            }
-            ccLog::Print("[sfSplitCloud] " + QString::number(classes.size()) + " classe(s) found in the current scalar field");
+			}
+
+			ccLog::Print("[sfSplitCloud] " + QString::number(classes.size()) + " classe(s) found in the current scalar field");
 
 			if (classes.size() == 1)
 			{
@@ -1434,10 +1778,12 @@ namespace ccEntityAction
 				continue;
 			}
 
-			if (classes.size() > 30 && app && app->getMainWindow() && !tooManyCloudsQuestionAsked) // only in GUI mode
+			if (classes.size() > 30 && app && app->getMainWindow() && !tooManyCloudsQuestionAsked)
 			{
-				// ask the user if creating this many clouds is expected
-				if (QMessageBox::No == QMessageBox::question(app->getMainWindow(), "Too many values", QString("Do you confirm that you want to create %1 clouds").arg(classes.size()), QMessageBox::Yes, QMessageBox::No))
+				if (QMessageBox::No == QMessageBox::question(app->getMainWindow(),
+					"Too many values",
+					QString("Do you confirm that you want to create %1 clouds?").arg(classes.size()),
+					QMessageBox::Yes, QMessageBox::No))
 				{
 					ccLog::Warning("[sfSplitCloud] Process cancelled by the user");
 					return false;
@@ -1445,39 +1791,104 @@ namespace ccEntityAction
 				tooManyCloudsQuestionAsked = true;
 			}
 
-			ccHObject* destObject = new ccHObject(cloud->getName() + " classes");
+			QString destObjectName = cloud->getName() + " classes";
+
+			// 🔍 Check and delete existing group from DB tree
+			if (app && app->dbRootObject())
+			{
+				ccLog::Print("Checking for existing objects in DB root (recursive)...");
+
+				bool deleted = deleteExistingGroup(app->dbRootObject(), destObjectName, app);
+				if (!deleted)
+					ccLog::Print(QString("No match found for '%1' in DB tree").arg(destObjectName));
+
+				app->refreshAll();
+
+			}
+
+
+			ccHObject* destObject = new ccHObject(destObjectName);
 			if (cloud->getParent())
 			{
 				cloud->getParent()->addChild(destObject);
 			}
-            
-			// create as many clouds as the number of classes
+
 			for (int pointClass : classes)
-            {
-                ccLog::Print("[sfSplitCloud] build cloud corresponding to class #" + QString::number(pointClass));
-                
+			{
+				ccLog::Print("[sfSplitCloud] Build cloud corresponding to class #" + QString::number(pointClass));
+
 				try
 				{
-					// create the reference cloud
 					CCCoreLib::ReferenceCloud referenceCloud(cloud);
-					
-					// populate the cloud with the points which have the selected class
-					for (unsigned index = 0; index < static_cast<unsigned>(cloud->size()); index++)
+
+					for (unsigned index = 0; index < cloud->size(); ++index)
 					{
 						if (static_cast<int>(sf->getValue(index)) == pointClass)
 						{
 							referenceCloud.addPointIndex(index);
 						}
 					}
+
+					if (referenceCloud.size() == 0)
+						continue;
+
+					QString className = classNamesMap.contains(pointClass)
+						? classNamesMap[pointClass]
+						: QString("Class #%1").arg(pointClass);
+
+					ccPointCloud* existingClassCloud = nullptr;
+					for (unsigned i = 0; i < destObject->getChildrenNumber(); ++i)
+					{
+						ccHObject* child = destObject->getChild(i);
+						if (child && child->getName() == className)
+						{
+							existingClassCloud = ccHObjectCaster::ToPointCloud(child);
+							break;
+						}
+					}
+
 					ccPointCloud* pc = cloud->partialClone(&referenceCloud);
 					if (pc)
 					{
-						pc->setName("class #" + QString::number(pointClass));
+						pc->setName(className);
+
+						if (existingClassCloud)
+						{
+							destObject->removeChild(existingClassCloud);
+							delete existingClassCloud;
+						}
+
 						destObject->addChild(pc);
-					}
-					else
-					{
-						ccLog::Warning("[sfSplitCloud] Failed to create cloud");
+
+						if (!CheckedClasses.contains(pointClass))
+						{
+							pc->setEnabled(false);
+						}
+
+						int scalarFieldIndex = pc->getScalarFieldIndexByName(currentText.toStdString().c_str());
+						if (scalarFieldIndex >= 0)
+						{
+							pc->setCurrentDisplayedScalarField(scalarFieldIndex);
+							pc->showSF(true);
+						}
+
+						if (currentText.compare("Classification", Qt::CaseInsensitive) == 0)
+						{
+							if (classColors.contains(pointClass))
+							{
+								QColor color = classColors[pointClass];
+								ccColor::Rgb ccColorVal(static_cast<ColorCompType>(color.red()),
+									static_cast<ColorCompType>(color.green()),
+									static_cast<ColorCompType>(color.blue()));
+
+								pc->setColor(ccColorVal);
+								pc->setLocked(true);
+								pc->showColors(true);
+								pc->showSF(false);
+							}
+						}
+
+						pc->prepareDisplayForRefresh();
 					}
 				}
 				catch (const std::bad_alloc&)
@@ -1488,16 +1899,21 @@ namespace ccEntityAction
 					return false;
 				}
 			}
-		
+
 			// add to database
 			app->addToDB(destObject);
 
 			cloud->setEnabled(false);
 			cloud->prepareDisplayForRefresh();
 		}
+	}
 
-        return true;
-    }
+	return true;
+}
+
+
+
+
 
 	static void SetValueFromSF(PointCoordinateType& value, int fieldIndex, CCCoreLib::ScalarField* sf, unsigned pointIndex, PointCoordinateType defaultValueForNaN)
 	{

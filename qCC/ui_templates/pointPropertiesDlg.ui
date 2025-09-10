@@ -6,12 +6,12 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>234</width>
-    <height>30</height>
+    <width>668</width>
+    <height>91</height>
    </rect>
   </property>
   <property name="windowTitle">
-   <string>Points Properties</string>
+   <string>Point Asset Extraction</string>
   </property>
   <layout class="QHBoxLayout">
    <property name="leftMargin">
@@ -27,119 +27,1203 @@
     <number>2</number>
    </property>
    <item>
-    <widget class="QToolButton" name="pointPropertiesButton">
-     <property name="toolTip">
-      <string comment="Display selected point properties">Select one point and display its information</string>
-     </property>
-     <property name="statusTip">
-      <string comment="Display selected point properties">Select one point and display its information</string>
-     </property>
-     <property name="text">
-      <string notr="true">...</string>
-     </property>
-     <property name="icon">
-      <iconset resource="../icons.qrc">
-       <normaloff>:/CC/images/smallPointProperties.png</normaloff>:/CC/images/smallPointProperties.png</iconset>
-     </property>
-    </widget>
+    <layout class="QGridLayout" name="gridLayout">
+     <item row="0" column="1">
+      <widget class="QToolButton" name="EP_Extra_paved_area">
+       <property name="maximumSize">
+        <size>
+         <width>40</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="font">
+        <font>
+         <pointsize>10</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="toolTip">
+        <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;EP_Extra_paved_area&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+       </property>
+       <property name="statusTip">
+        <string>EM_Emergency</string>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>EP</string>
+       </property>
+      </widget>
+     </item>
+     <item row="3" column="4">
+      <layout class="QGridLayout" name="gridLayout_5">
+       <item row="0" column="0">
+        <widget class="QToolButton" name="VL_Vertical_reflector">
+         <property name="font">
+          <font>
+           <pointsize>9</pointsize>
+           <weight>75</weight>
+           <bold>true</bold>
+          </font>
+         </property>
+         <property name="toolTip">
+          <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;VL_Vertical_reflector&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+         </property>
+         <property name="styleSheet">
+          <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+         </property>
+         <property name="text">
+          <string>VL</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </item>
+     <item row="3" column="1">
+      <widget class="QToolButton" name="TC_Traffic_calming_elements">
+       <property name="font">
+        <font>
+         <pointsize>9</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="toolTip">
+        <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;TC_Traffic_calming_elements&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>TC</string>
+       </property>
+      </widget>
+     </item>
+     <item row="0" column="4">
+      <widget class="QToolButton" name="VS_Vertical_Signs">
+       <property name="font">
+        <font>
+         <pointsize>9</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="toolTip">
+        <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;VS_Vertical_Signs&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>VS</string>
+       </property>
+      </widget>
+     </item>
+     <item row="0" column="2">
+      <widget class="QToolButton" name="DS_Downspout">
+       <property name="maximumSize">
+        <size>
+         <width>40</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="font">
+        <font>
+         <pointsize>10</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="toolTip">
+        <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;DS_Downspout&lt;/p&gt;&lt;p&gt;&lt;br/&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+       </property>
+       <property name="statusTip">
+        <string>JT_Joints</string>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>DS</string>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="0">
+      <widget class="QToolButton" name="LT_Lighting">
+       <property name="maximumSize">
+        <size>
+         <width>40</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="font">
+        <font>
+         <pointsize>10</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="toolTip">
+        <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;LT_Lighting&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+       </property>
+       <property name="statusTip">
+        <string>VS_Vertical_signs</string>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>LG</string>
+       </property>
+      </widget>
+     </item>
+     <item row="3" column="2">
+      <widget class="QToolButton" name="TL_Traffic_lights">
+       <property name="enabled">
+        <bool>false</bool>
+       </property>
+       <property name="font">
+        <font>
+         <pointsize>9</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="toolTip">
+        <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;TL_Traffic_lights&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>TL</string>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="2">
+      <widget class="QToolButton" name="OP_Overpass">
+       <property name="maximumSize">
+        <size>
+         <width>40</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="font">
+        <font>
+         <pointsize>10</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="toolTip">
+        <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;OP_Overpass&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+       </property>
+       <property name="statusTip">
+        <string>RM_Road_marking_point</string>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>OP</string>
+       </property>
+      </widget>
+     </item>
+     <item row="3" column="3">
+      <widget class="QToolButton" name="VM_Variable_message_panel">
+       <property name="font">
+        <font>
+         <pointsize>9</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="toolTip">
+        <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;VM_Variable_message_panel&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>VM</string>
+       </property>
+      </widget>
+     </item>
+     <item row="0" column="5">
+      <widget class="QToolButton" name="IS_Intersections">
+       <property name="font">
+        <font>
+         <pointsize>9</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="toolTip">
+        <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;IS_Intersections&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>IS</string>
+       </property>
+      </widget>
+     </item>
+     <item row="0" column="3">
+      <widget class="QToolButton" name="HP_Horizontal_reflector_point">
+       <property name="font">
+        <font>
+         <pointsize>9</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="toolTip">
+        <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;HP_Horizontal_reflector_point&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>HP</string>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="1">
+      <widget class="QToolButton" name="LK_Links">
+       <property name="enabled">
+        <bool>false</bool>
+       </property>
+       <property name="maximumSize">
+        <size>
+         <width>40</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="font">
+        <font>
+         <pointsize>10</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="toolTip">
+        <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;LK_Links&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+       </property>
+       <property name="statusTip">
+        <string>TL_Traffic_Lights</string>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>LK</string>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="5">
+      <layout class="QGridLayout" name="gridLayout_6">
+       <item row="0" column="0">
+        <widget class="QToolButton" name="SS_Sign_support">
+         <property name="font">
+          <font>
+           <pointsize>9</pointsize>
+           <weight>75</weight>
+           <bold>true</bold>
+          </font>
+         </property>
+         <property name="toolTip">
+          <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;SS_Sign_support&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+         </property>
+         <property name="styleSheet">
+          <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+         </property>
+         <property name="text">
+          <string>SS</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </item>
+     <item row="1" column="3">
+      <layout class="QGridLayout" name="gridLayout_4">
+       <item row="0" column="0">
+        <widget class="QToolButton" name="RC_Railway_crossing">
+         <property name="font">
+          <font>
+           <pointsize>9</pointsize>
+           <weight>75</weight>
+           <bold>true</bold>
+          </font>
+         </property>
+         <property name="toolTip">
+          <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;RC_Railway_crossing&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+         </property>
+         <property name="styleSheet">
+          <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+         </property>
+         <property name="text">
+          <string>RC</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </item>
+     <item row="1" column="4">
+      <widget class="QToolButton" name="RD_Roundabout">
+       <property name="font">
+        <font>
+         <pointsize>9</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="toolTip">
+        <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;RD_Roundabout&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>RD</string>
+       </property>
+      </widget>
+     </item>
+     <item row="3" column="0">
+      <widget class="QToolButton" name="RP_Road_marking_point">
+       <property name="maximumSize">
+        <size>
+         <width>40</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="font">
+        <font>
+         <pointsize>10</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="toolTip">
+        <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;RP_Road_marking_point&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+       </property>
+       <property name="statusTip">
+        <string>LT_Lighting</string>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>RP</string>
+       </property>
+      </widget>
+     </item>
+     <item row="0" column="0">
+      <widget class="QToolButton" name="AC_Access">
+       <property name="maximumSize">
+        <size>
+         <width>40</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="font">
+        <font>
+         <pointsize>10</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="toolTip">
+        <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;AC_Access&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+       </property>
+       <property name="statusTip">
+        <string>IT_Intersection</string>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>AC</string>
+       </property>
+      </widget>
+     </item>
+     <item row="3" column="5">
+      <widget class="QToolButton" name="MS_Milestones">
+       <property name="enabled">
+        <bool>false</bool>
+       </property>
+       <property name="font">
+        <font>
+         <pointsize>9</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="toolTip">
+        <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;MS_Milestones&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>MS</string>
+       </property>
+      </widget>
+     </item>
+    </layout>
    </item>
    <item>
-    <widget class="QToolButton" name="pointPointDistanceButton">
-     <property name="toolTip">
-      <string comment="Compute point to point distance">Select 2 points and display segment information (length, etc.)</string>
-     </property>
-     <property name="statusTip">
-      <string comment="Compute point to point distance">Select 2 points and display segment information (length, etc.)</string>
-     </property>
-     <property name="whatsThis">
-      <string/>
-     </property>
-     <property name="text">
-      <string notr="true">...</string>
-     </property>
-     <property name="icon">
-      <iconset resource="../icons.qrc">
-       <normaloff>:/CC/images/smallPointDistance.png</normaloff>:/CC/images/smallPointDistance.png</iconset>
-     </property>
-    </widget>
+    <layout class="QGridLayout" name="gridLayout_2">
+     <item row="0" column="1">
+      <widget class="QToolButton" name="Image_button">
+       <property name="minimumSize">
+        <size>
+         <width>0</width>
+         <height>0</height>
+        </size>
+       </property>
+       <property name="maximumSize">
+        <size>
+         <width>45</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="font">
+        <font>
+         <pointsize>10</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="toolTip">
+        <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Current View&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+       </property>
+       <property name="statusTip">
+        <string>Current View</string>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>CV</string>
+       </property>
+      </widget>
+     </item>
+     <item row="0" column="0">
+      <widget class="QToolButton" name="polygon_point">
+       <property name="maximumSize">
+        <size>
+         <width>45</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="font">
+        <font>
+         <pointsize>9</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="toolTip">
+        <string>Cut Section(T)</string>
+       </property>
+       <property name="statusTip">
+        <string>Cut Section</string>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>Cut</string>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="0">
+      <widget class="QToolButton" name="Increment_button">
+       <property name="maximumSize">
+        <size>
+         <width>45</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="font">
+        <font>
+         <pointsize>10</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="toolTip">
+        <string>Increment(F)</string>
+       </property>
+       <property name="statusTip">
+        <string>Increment</string>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>-&gt;</string>
+       </property>
+      </widget>
+     </item>
+     <item row="2" column="0">
+      <widget class="QToolButton" name="GoogleMap_Button">
+       <property name="maximumSize">
+        <size>
+         <width>45</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="font">
+        <font>
+         <pointsize>9</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="toolTip">
+        <string>Click and pick a point to view the street view  from google map</string>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>MAP</string>
+       </property>
+      </widget>
+     </item>
+     <item row="2" column="1">
+      <widget class="QToolButton" name="Grid_View_Button">
+       <property name="maximumSize">
+        <size>
+         <width>45</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="font">
+        <font>
+         <pointsize>9</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>Grid</string>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="1">
+      <widget class="QToolButton" name="decrement_button">
+       <property name="minimumSize">
+        <size>
+         <width>30</width>
+         <height>0</height>
+        </size>
+       </property>
+       <property name="maximumSize">
+        <size>
+         <width>45</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="font">
+        <font>
+         <pointsize>10</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="toolTip">
+        <string>Decrement (G)</string>
+       </property>
+       <property name="statusTip">
+        <string>Decrement </string>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>&lt;-</string>
+       </property>
+      </widget>
+     </item>
+     <item row="0" column="2">
+      <widget class="QToolButton" name="refrence_button">
+       <property name="minimumSize">
+        <size>
+         <width>95</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="maximumSize">
+        <size>
+         <width>95</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="font">
+        <font>
+         <pointsize>9</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>Load_Csv</string>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="2">
+      <widget class="QToolButton" name="Create_Csv_Path">
+       <property name="maximumSize">
+        <size>
+         <width>95</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="font">
+        <font>
+         <pointsize>9</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>Csv_Path</string>
+       </property>
+      </widget>
+     </item>
+     <item row="2" column="2">
+      <widget class="QToolButton" name="Z_Value_Button">
+       <property name="minimumSize">
+        <size>
+         <width>85</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="maximumSize">
+        <size>
+         <width>95</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="font">
+        <font>
+         <pointsize>9</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>Z_Value</string>
+       </property>
+      </widget>
+     </item>
+    </layout>
    </item>
    <item>
-    <widget class="QToolButton" name="pointsAngleButton">
-     <property name="toolTip">
-      <string>Select 3 points and display corresponding triangle information</string>
-     </property>
-     <property name="statusTip">
-      <string>Select 3 points and display corresponding triangle information</string>
-     </property>
-     <property name="text">
-      <string notr="true">...</string>
-     </property>
-     <property name="icon">
-      <iconset resource="../icons.qrc">
-       <normaloff>:/CC/images/smallPointsAngle.png</normaloff>:/CC/images/smallPointsAngle.png</iconset>
-     </property>
-    </widget>
-   </item>
-   <item>
-    <widget class="QToolButton" name="rectZoneToolButton">
-     <property name="toolTip">
-      <string>Define a rectangular 2D label</string>
-     </property>
-     <property name="statusTip">
-      <string>Define a rectangular 2D label</string>
-     </property>
-     <property name="text">
-      <string>2D zone</string>
-     </property>
-     <property name="icon">
-      <iconset resource="../icons.qrc">
-       <normaloff>:/CC/images/smallRectangleSelect.png</normaloff>:/CC/images/smallRectangleSelect.png</iconset>
-     </property>
-    </widget>
-   </item>
-   <item>
-    <widget class="QToolButton" name="saveLabelButton">
-     <property name="toolTip">
-      <string>Save current label (added to cloud children)</string>
-     </property>
-     <property name="statusTip">
-      <string>Save current label (added to cloud children)</string>
-     </property>
-     <property name="text">
-      <string notr="true">...</string>
-     </property>
-     <property name="icon">
-      <iconset resource="../icons.qrc">
-       <normaloff>:/CC/images/ccSave.png</normaloff>:/CC/images/ccSave.png</iconset>
-     </property>
-    </widget>
-   </item>
-   <item>
-    <widget class="QToolButton" name="razButton">
-     <property name="text">
-      <string notr="true">...</string>
-     </property>
-     <property name="icon">
-      <iconset resource="../icons.qrc">
-       <normaloff>:/CC/images/smallReset.png</normaloff>:/CC/images/smallReset.png</iconset>
-     </property>
-    </widget>
-   </item>
-   <item>
-    <widget class="QToolButton" name="closeButton">
-     <property name="text">
-      <string notr="true">...</string>
-     </property>
-     <property name="icon">
-      <iconset resource="../icons.qrc">
-       <normaloff>:/CC/images/smallCancel.png</normaloff>:/CC/images/smallCancel.png</iconset>
-     </property>
-    </widget>
+    <layout class="QGridLayout" name="gridLayout_3">
+     <item row="0" column="0">
+      <widget class="QToolButton" name="deletePoint">
+       <property name="enabled">
+        <bool>false</bool>
+       </property>
+       <property name="maximumSize">
+        <size>
+         <width>75</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="font">
+        <font>
+         <pointsize>9</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="text">
+        <string>Delete</string>
+       </property>
+      </widget>
+     </item>
+     <item row="0" column="2">
+      <widget class="QToolButton" name="OpenFileButton">
+       <property name="maximumSize">
+        <size>
+         <width>40</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="toolTip">
+        <string>load a file</string>
+       </property>
+       <property name="statusTip">
+        <string>load a file</string>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>...</string>
+       </property>
+       <property name="icon">
+        <iconset resource="../icons.qrc">
+         <normaloff>:/CC/images/ccOpen.png</normaloff>:/CC/images/ccOpen.png</iconset>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="1">
+      <widget class="QToolButton" name="SaveCsvButton">
+       <property name="maximumSize">
+        <size>
+         <width>40</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="toolTip">
+        <string>Load the csv file</string>
+       </property>
+       <property name="statusTip">
+        <string>Load the csv file</string>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>...</string>
+       </property>
+       <property name="icon">
+        <iconset resource="../icons.qrc">
+         <normaloff>:/CC/images/ccSaveProject.png</normaloff>:/CC/images/ccSaveProject.png</iconset>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="2">
+      <widget class="QToolButton" name="closeButton">
+       <property name="maximumSize">
+        <size>
+         <width>40</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string notr="true">...</string>
+       </property>
+       <property name="icon">
+        <iconset resource="../icons.qrc">
+         <normaloff>:/CC/images/smallCancel.png</normaloff>:/CC/images/smallCancel.png</iconset>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="0">
+      <widget class="QToolButton" name="SnapPoint">
+       <property name="maximumSize">
+        <size>
+         <width>75</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="font">
+        <font>
+         <pointsize>9</pointsize>
+         <weight>75</weight>
+         <bold>true</bold>
+        </font>
+       </property>
+       <property name="toolTip">
+        <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=&quot; font-size:8pt;&quot;&gt;move selected Point from one position to another [S]&lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string>Snap</string>
+       </property>
+      </widget>
+     </item>
+     <item row="0" column="1">
+      <widget class="QToolButton" name="Camera_Perspective">
+       <property name="maximumSize">
+        <size>
+         <width>40</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="text">
+        <string>...</string>
+       </property>
+      </widget>
+     </item>
+     <item row="2" column="0">
+      <widget class="QToolButton" name="pointPointDistanceButton">
+       <property name="maximumSize">
+        <size>
+         <width>40</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="toolTip">
+        <string comment="Compute point to point distance">Distance between 2points</string>
+       </property>
+       <property name="statusTip">
+        <string comment="Compute point to point distance">Distance between 2points</string>
+       </property>
+       <property name="whatsThis">
+        <string/>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string notr="true">...</string>
+       </property>
+       <property name="icon">
+        <iconset resource="../icons.qrc">
+         <normaloff>:/CC/images/smallPointDistance.png</normaloff>:/CC/images/smallPointDistance.png</iconset>
+       </property>
+      </widget>
+     </item>
+     <item row="2" column="1">
+      <widget class="QToolButton" name="pointPropertiesButton">
+       <property name="maximumSize">
+        <size>
+         <width>40</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="toolTip">
+        <string comment="Display selected point properties">Select one point and display its information</string>
+       </property>
+       <property name="statusTip">
+        <string comment="Display selected point properties">Select one point and display its information</string>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string notr="true">...</string>
+       </property>
+       <property name="icon">
+        <iconset resource="../icons.qrc">
+         <normaloff>:/CC/images/smallPointProperties.png</normaloff>:/CC/images/smallPointProperties.png</iconset>
+       </property>
+      </widget>
+     </item>
+     <item row="2" column="2">
+      <widget class="QToolButton" name="razButton">
+       <property name="maximumSize">
+        <size>
+         <width>40</width>
+         <height>25</height>
+        </size>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">   QToolButton:hover {
+    background-color: rgb(0, 120, 215); 
+}
+
+QToolButton:pressed {
+    background-color: rgb(0, 120, 215);
+	color: white; 
+}
+</string>
+       </property>
+       <property name="text">
+        <string notr="true">...</string>
+       </property>
+       <property name="icon">
+        <iconset resource="../icons.qrc">
+         <normaloff>:/CC/images/smallReset.png</normaloff>:/CC/images/smallReset.png</iconset>
+       </property>
+      </widget>
+     </item>
+    </layout>
    </item>
   </layout>
  </widget>
  <resources>
-  <include location="../icons.qrc"/>
   <include location="../icons.qrc"/>
  </resources>
  <connections/>

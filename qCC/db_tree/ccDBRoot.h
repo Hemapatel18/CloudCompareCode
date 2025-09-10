@@ -19,6 +19,8 @@
 #define CC_DB_ROOT_HEADER
 
 //Qt
+#include "ccPointCloud.h"
+#include <ccGLWindow.h>
 #include <QAbstractItemModel>
 #include <QPoint>
 #include <QTreeView>
@@ -176,6 +178,12 @@ public:
 		\param incremental whether to 'add' the input set to the selected entities set or to use it as replacement
 	**/
 	void selectEntities(const ccHObject::Container& entities, bool incremental = false);
+
+	QString Qkey;
+	QString colorName;
+	ccPolyline* Refer_polyline = nullptr;
+	QStringList Stored_polyline;
+	ccGLWindow* m_associatedWin;
 
 private:
 	//! Entity property that can be toggled

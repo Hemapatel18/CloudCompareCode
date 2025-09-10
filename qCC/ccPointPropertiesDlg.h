@@ -22,10 +22,23 @@
 
 //Local
 #include <ui_pointPropertiesDlg.h>
+#include <QDialog>
+#include <vector>
+#include <tuple>
+#include <QMouseEvent>
 
+namespace Ui
+{
+	class ccPointPropertiesDlg;
+}
+
+class ccPolyline;
+class ccPointCloud;
 class cc2DLabel;
 class cc2DViewportLabel;
 class ccHObject;
+
+std::string trim(const std::string& str);
 
 //! Dialog for simple point picking (information, distance, etc.)
 class ccPointPropertiesDlg : public ccPointPickingGenericInterface, public Ui::PointPropertiesDlg
@@ -44,9 +57,45 @@ public:
 	virtual void stop(bool state) override;
 	virtual bool linkWith(ccGLWindowInterface* win) override;
 
+	
+
+
+
 protected:
 
 	void onClose();
+
+	void activateAC_Access();
+	void activateEP_Extra_paved_area();
+	void activateDS_Downspout();
+	void activateHP_Horizontal_reflector_point();
+	void activateVS_Vertical_Signs();
+	void activateIS_Intersections();
+	void activateLT_Lighting();
+	void activateLK_Links();
+	void activateOP_Overpass();
+	void activateRC_Railway_crossing();
+	void activateRD_Roundabout();
+	void activateRP_Road_marking_point();
+	void activateSS_Sign_support();
+	void activateTC_Traffic_calming_elements();
+	void activateTL_Traffic_lights();
+	void activateVM_Variable_message_panel();
+	void activateVL_Vertical_reflector();
+	void activateMS_Milestones();
+
+	void activatePolygon();
+	void activateCsvReading();
+	void activateImageZoom();
+	void activateIncrement();
+	void activateDecrement();
+	ccGLMatrixd getMatrix();
+	void AddNewSphere();
+	void Movesphere();
+	void DeleteSelectedSphere();
+	void activateGoogleMap();
+
+
 	void activatePointPropertiesDisplay();
 	void activateDistanceDisplay();
 	void activateAngleDisplay();
@@ -56,6 +105,32 @@ protected:
 	void update2DZone(int x, int y, Qt::MouseButtons buttons);
 	void processClickedPoint(int x, int y);
 	void close2DZone();
+
+	void activateSaveCsvButton();
+
+	void Z_Value_Validation();
+	void SearchLine();
+	void reference_sphere();
+	void Create_csv_path();
+	void onShortcutTriggered(int);
+
+	float x;
+	float y;
+	float z;
+
+	double csvX;
+	double csvY;
+	double csvZ;
+
+	QString gx;
+	QString gy;
+	QString gz;
+
+	unsigned int previousPointIndex = 0; // To store the point index of the previous label
+	CCVector3 previousPosition;          // To store the position of the previous label
+	bool labelExists = false;
+	CCVector3d pickedShiftedCoordinates;
+	ccGraphicalSegmentationTool* m_segmentationTool;
 
 Q_SIGNALS:
 
@@ -84,6 +159,13 @@ protected:
 
 	//! Associated 2D label
 	cc2DViewportLabel* m_rect2DLabel;
+
+	
+	cc2DLabel* Label;
+
+	ccHObject* m_Entity;
+	//ccPointCloud* pointCloud = nullptr;
+	ccMainAppInterface* m_app;
 
 };
 
